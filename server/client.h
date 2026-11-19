@@ -1,3 +1,4 @@
+#pragma once
 #include "date/date.h"
 #include "message.h"
 #include <algorithm>
@@ -13,15 +14,44 @@ class ClientInstance {
 public:
   // this will be done better so it only draws the first maybe 10 - 20 prior
   // messages and would keep building back if you scrolled upwards.
-  void draw_messages() {
-    for (const auto it : client_message_history) {
-      if (client_users.find(it.second.user_id) != client_users.end()) {
-        std::string user_name = client_users[it.second.user_id];
-        std::string current_time = date::format("%FT%TZ", it.second.timestamp);
-        std::cout << current_time << " | " << user_name << ":"
-                  << it.second.message << "\n";
+  void draw_messages() const {
+    for (const auto &[id, msg] : client_message_history) {
+      std::string user_name = "Unknown User";
+      auto user_it = client_users.find(msg.user_id);
+      if (user_it != client_users.end()) {
+        user_name = user_it->second;
       }
+
+      std::string current_time = date::format("%FT%TZ", msg.timestamp);
+      std::cout << current_time << " | " << user_name << ":" << msg.message
+                << "\n";
     }
+  }
+
+  void on_history_received(const std::vector<Message> &batch) {
+    for (const auto it : batch) {
+      client_message_history[it.message_id] = it;
+    }
+  }
+
+  void on_message_received(const Message &msg) {
+    client_message_history[msg.message_id] = msg;
+  }
+
+  void set_user(int user_id, const std::string &username) {
+    client_users[user_id] = username;
+  }
+
+  void update_users(const std::unordered_map<int, std::string> &updated_users) {
+    client_users = updated_users;
+  }
+
+  std::string get_username(int user_id) const {
+    auto it = client_users.find(user_id);
+    if (it != client_users.end()) {
+      return it->second;
+    }
+    return "Unknown User";
   }
   // this will be reworked when we add picture support and other things.
   // currently this is the best we can do.

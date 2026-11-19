@@ -1,0 +1,48 @@
+#include "message.h"
+#include "date/date.h"
+#include <boost/json/src.hpp>
+#include <chrono>
+#include <cstdint>
+
+void tag_invoke(boost::json::value_from_tag, boost::json::value &jv,
+                const Message &msg) {
+  jv = {{"message_id", msg.message_id},
+        {"user_id", msg.user_id},
+        {"timestamp", msg.timestamp.time_since_epoch().count()},
+        {"message", msg.message}};
+}
+
+// boost apparently wants you to function overload wow. so cpp like.
+Message tag_invoke(boost::json::value_to_tag<Message>,
+                   const boost::json::value &jv) {
+  const auto &obj = jv.as_object();
+
+  int m_id = boost::json::value_to<int>(obj.at("message_id"));
+  int u_id = boost::json::value_to<int>(obj.at("user_id"));
+  int64_t raw_ms = boost::json::value_to<int64_t>(obj.at("timestamp"));
+  std::string message_text =
+      boost::json::value_to<std::string>(obj.at("message"));
+
+  date::sys_time<std::chrono::milliseconds> ts{
+      std::chrono::milliseconds{raw_ms}};
+
+  return Message(m_id, u_id, std::move(message_text), ts);
+}
+
+std::string Message::serialize() const {
+  return boost::json::serialize(boost::json::value_from(*this));
+}
+
+Message Message::deserialize(const std::string &json_str) {
+  boost::json::value jv = boost::json::parse(json_str);
+  return boost::json::value_to<Message>(jv);
+}
+
+std::string Message::serialize_batch(const std::vector<Message> &messages) {
+  return boost::json::serialize(boost::json::value_from(messages));
+}
+
+std::vector<Message> Message::deserialize_batch(const std::string &json_str) {
+  boost::json::value jv = boost::json::parse(json_str);
+  return boost::json::value_to<std::vector<Message>>(jv);
+}

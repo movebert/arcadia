@@ -1,0 +1,202 @@
+#include "asio_server.h"
+#include <arpa/inet.h>
+#include <boost/json.hpp>
+#include <cstring>
+#include <iostream>
+
+using boost::asio::ip::tcp;
+namespace json = boost::json;
+
+ClientSession::ClientSession(tcp::socket socket, AsioServer &server)
+    : socket_(std::move(socket)), server_(server) {}
+
+void ClientSession::start() { read_header(); }
+
+void ClientSession::deliver(const std::vector<uint8_t> &packet) {
+  auto self = shared_from_this();
+  boost::asio::post(socket_.get_executor(), [this, self, packet]() {
+    bool write_in_progress = !write_queue_.empty();
+    write_queue_.push_back(packet);
+    if (!write_in_progress) {
+      do_write();
+    }
+  });
+}
+
+void ClientSession::do_write() {
+  auto self = shared_from_this();
+  boost::asio::async_write(
+      socket_, boost::asio::buffer(write_queue_.front()),
+      [this, self](boost::system::error_code ec, std::size_t) {
+        if (!ec) {
+          write_queue_.pop_front();
+          if (!write_queue_.empty()) {
+            do_write();
+          }
+        } else {
+          server_.remove_session(self);
+        }
+      });
+}
+
+void ClientSession::read_header() {
+  auto self = shared_from_this();
+  boost::asio::async_read(
+      socket_, boost::asio::buffer(&incoming_length_, sizeof(incoming_length_)),
+      [this, self](boost::system::error_code ec, std::size_t) {
+        if (!ec) {
+          uint32_t body_length = ntohl(incoming_length_);
+          if (body_length < 2 || body_length > 1024 * 1024) {
+            std::cerr
+                << "[WARN] Invalid packet size received. Dropping client.\n";
+            server_.remove_session(self);
+            return;
+          }
+          read_payload(body_length);
+        } else {
+          std::cout << "[INFO] Client disconnected.\n";
+          server_.remove_session(self);
+        }
+      });
+}
+
+void ClientSession::read_payload(uint32_t body_length) {
+  payload_buffer_.resize(body_length);
+  auto self = shared_from_this();
+
+  boost::asio::async_read(
+      socket_, boost::asio::buffer(payload_buffer_.data(), body_length),
+      [this, self](boost::system::error_code ec, std::size_t) {
+        if (!ec) {
+          try {
+            PacketType type = static_cast<PacketType>(payload_buffer_[0]);
+            std::string data_str(
+                reinterpret_cast<const char *>(payload_buffer_.data() + 1),
+                payload_buffer_.size() - 1);
+
+            if (type == PacketType::Login) {
+              int new_id = server_.register_user(data_str);
+              std::cout << "[INFO] User '" << data_str << "' logged in with ID "
+                        << new_id << "\n";
+
+              deliver(AsioServer::build_packet(PacketType::Welcome,
+                                               std::to_string(new_id)));
+
+              server_.broadcast_user_list();
+
+              std::vector<Message> recent = server_.fetch_initial_history(10);
+              deliver(AsioServer::build_packet(
+                  PacketType::HistoryBatch, Message::serialize_batch(recent)));
+
+            } else if (type == PacketType::SingleMessage) {
+              Message incoming = Message::deserialize(data_str);
+              Message saved = server_.record_incoming_message(incoming);
+
+              std::cout << "[MSG #" << saved.message_id << "] User "
+                        << saved.user_id << ": " << saved.message << "\n";
+
+              server_.broadcast(saved);
+            }
+          } catch (const std::exception &e) {
+            std::cerr << "[ERROR] Failed to process incoming packet: "
+                      << e.what() << "\n";
+          }
+
+          read_header();
+        } else {
+          std::cout << "[INFO] Client disconnected during payload read.\n";
+          server_.remove_session(self);
+        }
+      });
+}
+
+AsioServer::AsioServer(boost::asio::io_context &io, uint16_t port,
+                       ServerInstance &state)
+    : acceptor_(io, tcp::endpoint(tcp::v4(), port)), state_(state) {
+  do_accept();
+}
+
+void AsioServer::do_accept() {
+  acceptor_.async_accept([this](boost::system::error_code ec,
+                                tcp::socket socket) {
+    if (!ec) {
+      std::cout << "[INFO] New client connected from "
+                << socket.remote_endpoint().address().to_string() << "\n";
+
+      auto session = std::make_shared<ClientSession>(std::move(socket), *this);
+      {
+        std::lock_guard<std::mutex> lock(sessions_mutex_);
+        sessions_.push_back(session);
+      }
+      session->start();
+    } else {
+      std::cerr << "[ERROR] Accept failed: " << ec.message() << "\n";
+    }
+
+    do_accept();
+  });
+}
+
+void AsioServer::broadcast(const Message &msg) {
+  std::string json_str = msg.serialize();
+  std::vector<uint8_t> packet =
+      build_packet(PacketType::SingleMessage, json_str);
+
+  std::lock_guard<std::mutex> lock(sessions_mutex_);
+  for (const auto &session : sessions_) {
+    session->deliver(packet);
+  }
+}
+
+void AsioServer::broadcast_user_list() {
+  json::object obj;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    for (const auto &[id, name] : state_.get_users()) {
+      obj[std::to_string(id)] = name;
+    }
+  }
+
+  std::vector<uint8_t> packet =
+      build_packet(PacketType::UserList, json::serialize(obj));
+
+  std::lock_guard<std::mutex> lock(sessions_mutex_);
+  for (const auto &session : sessions_) {
+    session->deliver(packet);
+  }
+}
+
+void AsioServer::remove_session(const std::shared_ptr<ClientSession> &session) {
+  std::lock_guard<std::mutex> lock(sessions_mutex_);
+  sessions_.erase(std::remove(sessions_.begin(), sessions_.end(), session),
+                  sessions_.end());
+}
+
+int AsioServer::register_user(const std::string &username) {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.add_new_user(username);
+}
+
+std::vector<Message> AsioServer::fetch_initial_history(int count) {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.get_recent_messages(count);
+}
+
+Message AsioServer::record_incoming_message(const Message &incoming) {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.add_message(incoming);
+}
+
+std::vector<uint8_t> AsioServer::build_packet(PacketType type,
+                                              const std::string &payload) {
+  uint32_t body_size = static_cast<uint32_t>(1 + payload.size());
+  uint32_t net_size = htonl(body_size);
+
+  std::vector<uint8_t> packet(sizeof(net_size) + body_size);
+  std::memcpy(packet.data(), &net_size, sizeof(net_size));
+  packet[sizeof(net_size)] = static_cast<uint8_t>(type);
+  std::memcpy(packet.data() + sizeof(net_size) + 1, payload.data(),
+              payload.size());
+
+  return packet;
+}
