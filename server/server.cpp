@@ -1,10 +1,11 @@
 #include "server.h"
 #include "asio_server.h"
+#include "shared_asio.h"
 #include <boost/asio.hpp>
+#include <boost/asio/ip/address.hpp>
 #include <cstdint>
 #include <iostream>
 #include <string>
-
 int main() {
   try {
     uint16_t port = 8080;
@@ -15,12 +16,31 @@ int main() {
       port = static_cast<uint16_t>(std::stoi(port_input));
     }
 
-    ServerInstance state;
-    state.setIp("0.0.0.0");
-    state.setPort(port);
+    std::string server_ip = "127.0.0.1";
+    std::cout << "Enter Server IP (default 127.0.0.1):";
+    std::getline(std::cin, server_ip);
 
-    // Optional system user (ID 0) for a welcome message
-    state.add_message(Message(0, 0, "Welcome to Arcadia Chat!",
+    if (server_ip.empty()) {
+      server_ip = "127.0.0.1";
+    }
+
+    while (!isValidIP(server_ip)) {
+      std::cout << "Invalid IP. Try again." << "\n";
+      std::getline(std::cin, server_ip);
+    }
+
+    ServerInstance state;
+
+    if (isValidIP(server_ip)) {
+      state.setIp(server_ip);
+      state.setPort(port);
+    } else {
+      std::cout << "Non valid IP entered.";
+      return 0;
+    }
+
+    // UserID
+    state.add_message(Message(0, 0, " Welcome to Arcadia Chat!",
                               std::chrono::floor<std::chrono::milliseconds>(
                                   std::chrono::system_clock::now())));
 

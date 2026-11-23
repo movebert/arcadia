@@ -48,7 +48,7 @@ void ClientSession::read_header() {
           uint32_t body_length = ntohl(incoming_length_);
           if (body_length < 2 || body_length > 1024 * 1024) {
             std::cerr
-                << "[WARN] Invalid packet size received. Dropping client.\n";
+                << "[WARNING] Invalid packet size received. Dropping client.\n";
             server_.remove_session(self);
             return;
           }
@@ -92,8 +92,12 @@ void ClientSession::read_payload(uint32_t body_length) {
               Message incoming = Message::deserialize(data_str);
               Message saved = server_.record_incoming_message(incoming);
 
-              std::cout << "[MSG #" << saved.message_id << "] User "
-                        << saved.user_id << ": " << saved.message << "\n";
+              auto clean_ts =
+                  date::floor<std::chrono::seconds>(saved.timestamp);
+              std::string current_time = date::format("%Y-%m-%d %T", clean_ts);
+              std::cout << "[" << current_time << "]" << " MSG #"
+                        << saved.message_id << "| User " << saved.user_id
+                        << ": " << saved.message << "\n";
 
               server_.broadcast(saved);
             }

@@ -22,9 +22,10 @@ public:
         user_name = user_it->second;
       }
 
-      std::string current_time = date::format("%FT%TZ", msg.timestamp);
-      std::cout << current_time << " | " << user_name << ":" << msg.message
-                << "\n";
+      auto clean_ts = date::floor<std::chrono::seconds>(msg.timestamp);
+      std::string current_time = date::format("%Y-%m-%d %T", clean_ts);
+      std::cout << "[" << current_time << "]" << " | " << user_name << ":"
+                << msg.message << "\n";
     }
   }
 
@@ -45,6 +46,8 @@ public:
   void update_users(const std::unordered_map<int, std::string> &updated_users) {
     client_users = updated_users;
   }
+
+  std::unordered_map<int, std::string> get_users() { return client_users; }
 
   std::string get_username(int user_id) const {
     auto it = client_users.find(user_id);

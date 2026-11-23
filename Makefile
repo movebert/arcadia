@@ -1,18 +1,15 @@
 CXX := g++
-CXXFLAGS := -std=c++20 -Wall -Wextra -g -I../deps/include
+CXXFLAGS := -std=c++20 -Wall -Wextra -g -Ideps/include -Iserver -Iclient -Ishared
 LDFLAGS := -lpthread
 
-# Shared implementation files
-SHARED_SRCS := message.cpp
+SHARED_SRCS := server/message.cpp shared/shared_asio.cpp
 SHARED_OBJS := $(SHARED_SRCS:.cpp=.o)
 
-# Server target files
-SERVER_SRCS := server.cpp asio_server.cpp
+SERVER_SRCS := server/server.cpp server/asio_server.cpp
 SERVER_OBJS := $(SERVER_SRCS:.cpp=.o)
 SERVER_BIN := server_app
 
-# Client target files
-CLIENT_SRCS := client.cpp asio_client.cpp
+CLIENT_SRCS := client/client.cpp client/asio_client.cpp
 CLIENT_OBJS := $(CLIENT_SRCS:.cpp=.o)
 CLIENT_BIN := client_app
 
@@ -28,7 +25,7 @@ $(CLIENT_BIN): $(CLIENT_OBJS) $(SHARED_OBJS)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(SERVER_OBJS) $(CLIENT_OBJS) $(SHARED_OBJS) $(SERVER_BIN) $(CLIENT_BIN) a.out
+	rm -f $(SERVER_OBJS) $(CLIENT_OBJS) $(SHARED_OBJS) $(SERVER_BIN) $(CLIENT_BIN)
 
 .PHONY: all clean
 

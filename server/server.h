@@ -20,13 +20,14 @@
 class ServerInstance {
 public:
   ServerInstance()
-      : ip("localhost"), user_amount(0), last_message_id(0), message_history(),
-        users() {}
-  ServerInstance(std::string s_ip, int s_message_id, int s_user_amount,
-                 std::map<int, Message> s_message_history,
+      : ip("127.0.0.1"), port(8080), user_amount(0), last_message_id(0),
+        message_history(), users() {}
+  ServerInstance(std::string s_ip, int s_port, int s_message_id,
+                 int s_user_amount, std::map<int, Message> s_message_history,
                  std::unordered_map<int, std::string> s_users)
-      : ip(s_ip), last_message_id(s_message_id), user_amount(s_user_amount),
-        message_history(s_message_history), users(s_users) {}
+      : ip(s_ip), port(s_port), last_message_id(s_message_id),
+        user_amount(s_user_amount), message_history(s_message_history),
+        users(s_users) {}
 
   ~ServerInstance() {
     message_history.clear();
@@ -91,6 +92,4 @@ private:
   int user_amount;
   // first integer is message id, second integer is user id
   std::unordered_map<int, std::string> users = {};
-  // will become better later
-  // std::unordered_map<int, std::string> user_pwords = {};
 };

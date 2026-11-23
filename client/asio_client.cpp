@@ -87,6 +87,8 @@ void AsioClient::read_header() {
           read_payload(body_length);
         } else {
           std::cout << "\r\033[2K[INFO] Disconnected from server.\n";
+          close();
+          return;
         }
       });
 }

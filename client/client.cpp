@@ -2,6 +2,7 @@
 #include "client.h"
 #include "asio_client.h"
 #include "date/date.h"
+#include "shared_asio.h"
 #include <boost/asio.hpp>
 #include <cstdint>
 #include <iostream>
@@ -17,6 +18,12 @@ int main() {
     std::cout << "Server IP (default 127.0.0.1): ";
     std::string host_input;
     std::getline(std::cin, host_input);
+
+    while (!isValidIP(host_input) && !host_input.empty()) {
+      std::cout << "Invalid IP. Try again." << "\n";
+      std::getline(std::cin, host_input);
+    }
+
     if (!host_input.empty()) {
       host = host_input;
     }
@@ -54,9 +61,10 @@ int main() {
         std::lock_guard<std::mutex> state_lock(state_mutex);
         sender_name = client_state.get_username(msg.user_id);
       }
-      std::string time_str = date::format("%FT%TZ", msg.timestamp);
-      std::cout << "\r\033[2K" << time_str << " | " << sender_name << ": "
-                << msg.message << "\n> " << std::flush;
+      auto clean_ts = date::floor<std::chrono::seconds>(msg.timestamp);
+      std::string time_str = date::format("%Y-%m-%d %T", clean_ts);
+      std::cout << "\r\033[2K" << "[" << time_str << "]" << " | " << sender_name
+                << ": " << msg.message << "\n> " << std::flush;
     });
 
     // Connect and automatically send Login packet with my_username
@@ -68,7 +76,8 @@ int main() {
     {
       std::lock_guard<std::mutex> out_lock(cout_mutex);
       std::cout << "Logged in as '" << my_username
-                << "'. Type a message (/refresh to redraw, /quit to exit):\n> "
+                << "'. Type a message (/refresh to redraw, /users to show all "
+                   "users, /quit to exit):\n> "
                 << std::flush;
     }
 
@@ -83,6 +92,19 @@ int main() {
         std::lock_guard<std::mutex> state_lock(state_mutex);
         std::cout << "\r\033[2K--- Chat History ---\n";
         client_state.draw_messages();
+        std::cout << "--------------------\n> " << std::flush;
+        continue;
+      }
+      if (line == "/users") {
+        std::lock_guard<std::mutex> out_lock(cout_mutex);
+        std::lock_guard<std::mutex> state_lock(state_mutex);
+
+        std::unordered_map<int, std::string> current_users =
+            client_state.get_users();
+        std::cout << "\r\033[2K --- Users ---\n";
+        for (const auto &[id, user] : current_users) {
+          std::cout << "#: " << id << " Name: " << user << "\n";
+        }
         std::cout << "--------------------\n> " << std::flush;
         continue;
       }
