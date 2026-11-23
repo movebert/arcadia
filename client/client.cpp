@@ -1,8 +1,8 @@
-
 #include "client.h"
 #include "asio_client.h"
 #include "date/date.h"
 #include "shared_asio.h"
+#include <atomic>
 #include <boost/asio.hpp>
 #include <cstdint>
 #include <iostream>
@@ -20,7 +20,7 @@ int main() {
     std::getline(std::cin, host_input);
 
     while (!isValidIP(host_input) && !host_input.empty()) {
-      std::cout << "Invalid IP. Try again." << "\n";
+      std::cout << "Invalid IP. Try again.\n";
       std::getline(std::cin, host_input);
     }
 
@@ -28,23 +28,45 @@ int main() {
       host = host_input;
     }
 
+    std::string auth_choice;
+    std::cout << "1. Login\n2. Register\nChoose option (1 or 2): ";
+    std::getline(std::cin, auth_choice);
+    bool is_register = (auth_choice == "2");
+
     std::string my_username;
-    std::cout << "Choose your username: ";
+    std::cout << "Username: ";
     std::getline(std::cin, my_username);
     if (my_username.empty()) {
-      my_username = "Guest";
+      std::cerr << "Username cannot be empty.\n";
+      return 1;
+    }
+
+    std::string my_password;
+    std::cout << "Password: ";
+    std::getline(std::cin, my_password);
+    if (my_password.empty()) {
+      std::cerr << "Password cannot be empty.\n";
+      return 1;
     }
 
     ClientInstance client_state;
-    client_state.set_user(0, "System"); // Matches server's system message ID 0
+    client_state.set_user(0, "System");
 
     std::mutex state_mutex;
     std::mutex cout_mutex;
+    std::atomic<bool> auth_failed{false};
 
     boost::asio::io_context io;
     AsioClient client(io, client_state, state_mutex);
 
-    // 1. Draw the initial 10 messages once synced from the server
+    client.set_on_auth_error([&](const std::string &reason) {
+      std::lock_guard<std::mutex> out_lock(cout_mutex);
+      std::cerr << "\r\033[2K[AUTH ERROR] " << reason
+                << "\nPress Enter to exit...\n";
+      auth_failed = true;
+      client.close();
+    });
+
     client.set_on_history([&]() {
       std::lock_guard<std::mutex> out_lock(cout_mutex);
       std::lock_guard<std::mutex> state_lock(state_mutex);
@@ -53,7 +75,6 @@ int main() {
       std::cout << "---------------------------\n> " << std::flush;
     });
 
-    // 2. Print incoming live messages one line above the typing prompt
     client.set_on_message([&](const Message &msg) {
       std::lock_guard<std::mutex> out_lock(cout_mutex);
       std::string sender_name;
@@ -63,28 +84,17 @@ int main() {
       }
       auto clean_ts = date::floor<std::chrono::seconds>(msg.timestamp);
       std::string time_str = date::format("%Y-%m-%d %T", clean_ts);
-      std::cout << "\r\033[2K" << "[" << time_str << "]" << " | " << sender_name
+      std::cout << "\r\033[2K" << "[" << time_str << "] | " << sender_name
                 << ": " << msg.message << "\n> " << std::flush;
     });
 
-    // Connect and automatically send Login packet with my_username
-    client.connect(host, port, my_username);
+    client.connect(host, port, my_username, my_password, is_register);
 
-    // Run Boost.Asio networking on a background thread
     std::thread net_thread([&io]() { io.run(); });
 
-    {
-      std::lock_guard<std::mutex> out_lock(cout_mutex);
-      std::cout << "Logged in as '" << my_username
-                << "'. Type a message (/refresh to redraw, /users to show all "
-                   "users, /quit to exit):\n> "
-                << std::flush;
-    }
-
-    // Main thread reads user input
     std::string line;
-    while (std::getline(std::cin, line)) {
-      if (line == "/quit") {
+    while (!auth_failed && std::getline(std::cin, line)) {
+      if (auth_failed || line == "/quit") {
         break;
       }
       if (line == "/refresh") {
@@ -98,18 +108,23 @@ int main() {
       if (line == "/users") {
         std::lock_guard<std::mutex> out_lock(cout_mutex);
         std::lock_guard<std::mutex> state_lock(state_mutex);
-
-        std::unordered_map<int, std::string> current_users =
-            client_state.get_users();
-        std::cout << "\r\033[2K --- Users ---\n";
-        for (const auto &[id, user] : current_users) {
+        std::cout << "\r\033[2K--- Users ---\n";
+        for (const auto &[id, user] : client_state.get_users()) {
           std::cout << "#: " << id << " Name: " << user << "\n";
         }
-        std::cout << "--------------------\n> " << std::flush;
+        std::cout << "-------------\n> " << std::flush;
+        continue;
+      }
+      if (line == "/commands") {
+        std::lock_guard<std::mutex> out_lock(cout_mutex);
+        std::lock_guard<std::mutex> state_lock(state_mutex);
+        std::cout << "\r\033[2K--- Commands ---\n";
+        std::cout << "/quit, /refresh, /users" << "\n";
+        std::cout << "-------------\n> " << std::flush;
         continue;
       }
       if (!line.empty()) {
-        client.send_message(line); // Uses the user_id assigned by the server
+        client.send_message(line);
       }
 
       std::lock_guard<std::mutex> out_lock(cout_mutex);

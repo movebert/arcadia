@@ -12,16 +12,26 @@ AsioClient::AsioClient(boost::asio::io_context &io, ClientInstance &state,
     : io_(io), socket_(io), state_(state), state_mutex_(state_mutex) {}
 
 void AsioClient::connect(const std::string &host, uint16_t port,
-                         const std::string &username) {
+                         const std::string &username,
+                         const std::string &password, bool is_register) {
   tcp::resolver resolver(io_);
   auto endpoints = resolver.resolve(host, std::to_string(port));
 
   boost::asio::async_connect(
       socket_, endpoints,
-      [this, username](boost::system::error_code ec,
-                       const tcp::endpoint & /*ep*/) {
+      [this, username, password, is_register](boost::system::error_code ec,
+                                              const tcp::endpoint &) {
         if (!ec) {
-          send_packet(PacketType::Login, username);
+          json::object auth_obj;
+          auth_obj["username"] = username;
+          auth_obj["password"] = password;
+
+          PacketType type = PacketType::Login;
+          if (is_register) {
+            type = PacketType::Register;
+          }
+
+          send_packet(type, json::serialize(auth_obj));
           read_header();
         } else {
           std::cerr << "\r\033[2K[ERROR] Could not connect to server: "
@@ -98,7 +108,7 @@ void AsioClient::read_payload(uint32_t body_length) {
 
   boost::asio::async_read(
       socket_, boost::asio::buffer(payload_buffer_.data(), body_length),
-      [this](boost::system::error_code ec, std::size_t /*length*/) {
+      [this](boost::system::error_code ec, std::size_t) {
         if (!ec) {
           try {
             PacketType type = static_cast<PacketType>(payload_buffer_[0]);
@@ -108,6 +118,10 @@ void AsioClient::read_payload(uint32_t body_length) {
 
             if (type == PacketType::Welcome) {
               assigned_user_id_ = std::stoi(data_str);
+            } else if (type == PacketType::AuthError) {
+              if (on_auth_error_cb_) {
+                on_auth_error_cb_(data_str);
+              }
             } else if (type == PacketType::UserList) {
               auto obj = json::parse(data_str).as_object();
               std::lock_guard<std::mutex> lock(state_mutex_);

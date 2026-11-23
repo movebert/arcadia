@@ -16,7 +16,9 @@ enum class PacketType : uint8_t {
   SingleMessage = 2,
   Login = 3,
   Welcome = 4,
-  UserList = 5
+  UserList = 5,
+  Register = 6,
+  AuthError = 7
 };
 
 class AsioServer;
@@ -36,6 +38,8 @@ private:
   boost::asio::ip::tcp::socket socket_;
   AsioServer &server_;
 
+  int authenticated_user_id_ = -1;
+
   uint32_t incoming_length_ = 0;
   std::vector<uint8_t> payload_buffer_;
   std::deque<std::vector<uint8_t>> write_queue_;
@@ -49,7 +53,9 @@ public:
   void broadcast_user_list();
   void remove_session(const std::shared_ptr<ClientSession> &session);
 
-  int register_user(const std::string &username);
+  int register_account(const std::string &username,
+                       const std::string &password);
+  int login_account(const std::string &username, const std::string &password);
   std::vector<Message> fetch_initial_history(int count = 10);
   Message record_incoming_message(const Message &incoming);
 

@@ -40,9 +40,12 @@ int main() {
     }
 
     // UserID
-    state.add_message(Message(0, 0, " Welcome to Arcadia Chat!",
-                              std::chrono::floor<std::chrono::milliseconds>(
-                                  std::chrono::system_clock::now())));
+    state.add_message(Message(
+        0, 0,
+        " Welcome to Arcadia Chat! | Use /commands to find commands, /refresh "
+        "to redraw messages, /users to show users, and /quit to quit.",
+        std::chrono::floor<std::chrono::milliseconds>(
+            std::chrono::system_clock::now())));
 
     boost::asio::io_context io;
     AsioServer server(io, port, state);

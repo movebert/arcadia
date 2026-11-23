@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <iostream>
 #include <map>
+#include <sodium.h>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -20,20 +21,30 @@
 class ServerInstance {
 public:
   ServerInstance()
-      : ip("127.0.0.1"), port(8080), user_amount(0), last_message_id(0),
-        message_history(), users() {}
+      : ip("127.0.0.1"), port(8080), last_message_id(0), message_history(),
+        user_amount(0), users() {
+    if (sodium_init() < 0) {
+      throw std::runtime_error("Failed to initialize libsodium");
+    }
+  }
+
   ServerInstance(std::string s_ip, int s_port, int s_message_id,
                  int s_user_amount, std::map<int, Message> s_message_history,
                  std::unordered_map<int, std::string> s_users)
-      : ip(s_ip), port(s_port), last_message_id(s_message_id),
-        user_amount(s_user_amount), message_history(s_message_history),
-        users(s_users) {}
+      : ip(std::move(s_ip)), port(s_port), last_message_id(s_message_id),
+        message_history(std::move(s_message_history)),
+        user_amount(s_user_amount), users(std::move(s_users)) {
+    if (sodium_init() < 0) {
+      throw std::runtime_error("Failed to initialize libsodium");
+    }
+  }
 
   ~ServerInstance() {
     message_history.clear();
     users.clear();
+    user_pwords_.clear();
+    username_to_id_.clear();
   }
-
   std::string getIp() { return ip; }
 
   void setIp(std::string new_ip) { ip = new_ip; }
@@ -84,6 +95,49 @@ public:
 
   std::unordered_map<int, std::string> get_users() const { return users; }
 
+  std::string hash_password(const std::string &plain_password) const {
+    char hashed[crypto_pwhash_STRBYTES];
+
+    if (crypto_pwhash_str(hashed, plain_password.c_str(), plain_password.size(),
+                          crypto_pwhash_OPSLIMIT_INTERACTIVE,
+                          crypto_pwhash_MEMLIMIT_INTERACTIVE) != 0) {
+      throw std::runtime_error("Password hashing failed (out of memory)");
+    }
+
+    return std::string(hashed);
+  }
+
+  bool verify_password(const std::string &stored_hash,
+                       const std::string &plain_password) const {
+    return crypto_pwhash_str_verify(stored_hash.c_str(), plain_password.c_str(),
+                                    plain_password.size()) == 0;
+  }
+
+  int register_account(const std::string &username,
+                       const std::string &password) {
+    if (user_pwords_.find(username) != user_pwords_.end()) {
+      return -1; // Username already taken
+    }
+
+    int new_id = add_new_user(username);
+    user_pwords_[username] = hash_password(password);
+    username_to_id_[username] = new_id;
+    return new_id;
+  }
+
+  int login_account(const std::string &username, const std::string &password) {
+    auto it = user_pwords_.find(username);
+    if (it == user_pwords_.end()) {
+      return -1; // Account does not exist
+    }
+
+    if (verify_password(it->second, password)) {
+      return username_to_id_[username];
+    }
+
+    return -1; // Wrong password
+  }
+
 private:
   std::string ip;
   int port;
@@ -92,4 +146,6 @@ private:
   int user_amount;
   // first integer is message id, second integer is user id
   std::unordered_map<int, std::string> users = {};
+  std::unordered_map<std::string, std::string> user_pwords_;
+  std::unordered_map<std::string, int> username_to_id_;
 };

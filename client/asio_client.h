@@ -13,26 +13,34 @@
 enum class PacketType : uint8_t {
   HistoryBatch = 1,
   SingleMessage = 2,
-  Login = 3,   // Client -> Server: raw username string
-  Welcome = 4, // Server -> Client: assigned int user_id
-  UserList = 5 // Server -> All Clients: JSON map of user_id -> username
+  Login = 3,
+  Welcome = 4,
+  UserList = 5,
+  Register = 6,
+  AuthError = 7
 };
 
 class AsioClient {
 public:
   using MessageCallback = std::function<void(const Message &)>;
   using HistoryCallback = std::function<void()>;
+  using AuthErrorCallback = std::function<void(const std::string &)>;
 
   AsioClient(boost::asio::io_context &io, ClientInstance &state,
              std::mutex &state_mutex);
 
   void connect(const std::string &host, uint16_t port,
-               const std::string &username);
+               const std::string &username, const std::string &password,
+               bool is_register);
+
   void send_message(const std::string &text);
   void close();
 
   void set_on_message(MessageCallback cb) { on_message_cb_ = std::move(cb); }
   void set_on_history(HistoryCallback cb) { on_history_cb_ = std::move(cb); }
+  void set_on_auth_error(AuthErrorCallback cb) {
+    on_auth_error_cb_ = std::move(cb);
+  }
 
 private:
   void send_packet(PacketType type, const std::string &payload);
@@ -52,4 +60,5 @@ private:
 
   MessageCallback on_message_cb_;
   HistoryCallback on_history_cb_;
+  AuthErrorCallback on_auth_error_cb_;
 };

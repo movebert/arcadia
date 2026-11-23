@@ -74,30 +74,58 @@ void ClientSession::read_payload(uint32_t body_length) {
                 reinterpret_cast<const char *>(payload_buffer_.data() + 1),
                 payload_buffer_.size() - 1);
 
-            if (type == PacketType::Login) {
-              int new_id = server_.register_user(data_str);
-              std::cout << "[INFO] User '" << data_str << "' logged in with ID "
-                        << new_id << "\n";
+            if (type == PacketType::Register || type == PacketType::Login) {
+              auto obj = json::parse(data_str).as_object();
+              std::string username =
+                  json::value_to<std::string>(obj.at("username"));
+              std::string password =
+                  json::value_to<std::string>(obj.at("password"));
 
-              deliver(AsioServer::build_packet(PacketType::Welcome,
-                                               std::to_string(new_id)));
+              int user_id = -1;
+              if (type == PacketType::Register) {
+                user_id = server_.register_account(username, password);
+              } else {
+                user_id = server_.login_account(username, password);
+              }
 
-              server_.broadcast_user_list();
+              if (user_id == -1) {
+                std::string err_msg = "Invalid username or password.";
+                if (type == PacketType::Register) {
+                  err_msg = "Username already taken.";
+                }
+                deliver(
+                    AsioServer::build_packet(PacketType::AuthError, err_msg));
+              } else {
+                authenticated_user_id_ = user_id;
+                std::cout << "[INFO] User '" << username
+                          << "' authenticated with ID " << user_id << "\n";
 
-              std::vector<Message> recent = server_.fetch_initial_history(10);
-              deliver(AsioServer::build_packet(
-                  PacketType::HistoryBatch, Message::serialize_batch(recent)));
+                deliver(AsioServer::build_packet(PacketType::Welcome,
+                                                 std::to_string(user_id)));
+                server_.broadcast_user_list();
 
+                std::vector<Message> recent = server_.fetch_initial_history(10);
+                deliver(
+                    AsioServer::build_packet(PacketType::HistoryBatch,
+                                             Message::serialize_batch(recent)));
+              }
             } else if (type == PacketType::SingleMessage) {
+              if (authenticated_user_id_ <= 0) {
+                read_header();
+                return;
+              }
+
               Message incoming = Message::deserialize(data_str);
+              incoming.user_id = authenticated_user_id_;
               Message saved = server_.record_incoming_message(incoming);
 
               auto clean_ts =
                   date::floor<std::chrono::seconds>(saved.timestamp);
-              std::string current_time = date::format("%Y-%m-%d %T", clean_ts);
-              std::cout << "[" << current_time << "]" << " MSG #"
-                        << saved.message_id << "| User " << saved.user_id
-                        << ": " << saved.message << "\n";
+              std::string time_str = date::format("%Y-%m-%d %T", clean_ts);
+
+              std::cout << "[MSG #" << saved.message_id << "] [" << time_str
+                        << "] User " << saved.user_id << ": " << saved.message
+                        << "\n";
 
               server_.broadcast(saved);
             }
@@ -176,9 +204,16 @@ void AsioServer::remove_session(const std::shared_ptr<ClientSession> &session) {
                   sessions_.end());
 }
 
-int AsioServer::register_user(const std::string &username) {
+int AsioServer::register_account(const std::string &username,
+                                 const std::string &password) {
   std::lock_guard<std::mutex> lock(state_mutex_);
-  return state_.add_new_user(username);
+  return state_.register_account(username, password);
+}
+
+int AsioServer::login_account(const std::string &username,
+                              const std::string &password) {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.login_account(username, password);
 }
 
 std::vector<Message> AsioServer::fetch_initial_history(int count) {

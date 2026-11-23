@@ -1,6 +1,7 @@
 CXX := g++
 CXXFLAGS := -std=c++20 -Wall -Wextra -g -Ideps/include -Iserver -Iclient -Ishared
 LDFLAGS := -lpthread
+SERVER_LIBS := deps/lib/libsodium.a
 
 SHARED_SRCS := server/message.cpp shared/shared_asio.cpp
 SHARED_OBJS := $(SHARED_SRCS:.cpp=.o)
@@ -16,7 +17,7 @@ CLIENT_BIN := client_app
 all: $(SERVER_BIN) $(CLIENT_BIN)
 
 $(SERVER_BIN): $(SERVER_OBJS) $(SHARED_OBJS)
-	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) $^ $(SERVER_LIBS) -o $@ $(LDFLAGS)
 
 $(CLIENT_BIN): $(CLIENT_OBJS) $(SHARED_OBJS)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)

@@ -30,8 +30,8 @@ public:
   }
 
   void on_history_received(const std::vector<Message> &batch) {
-    for (const auto it : batch) {
-      client_message_history[it.message_id] = it;
+    for (const auto &msg : batch) {
+      client_message_history[msg.message_id] = msg;
     }
   }
 
@@ -47,7 +47,9 @@ public:
     client_users = updated_users;
   }
 
-  std::unordered_map<int, std::string> get_users() { return client_users; }
+  const std::unordered_map<int, std::string> &get_users() const {
+    return client_users;
+  }
 
   std::string get_username(int user_id) const {
     auto it = client_users.find(user_id);
