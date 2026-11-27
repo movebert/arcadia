@@ -19,7 +19,9 @@ enum class PacketType : uint8_t {
   Register = 6,
   AuthError = 7,
   JoinRoom = 8,
-  RoomList = 9
+  RoomList = 9,
+  RoleList = 10,
+  CommandError = 11
 };
 
 class AsioClient {

@@ -103,11 +103,13 @@ void ClientSession::read_payload(uint32_t body_length) {
 
                 deliver(AsioServer::build_packet(PacketType::Welcome,
                                                  std::to_string(user_id)));
+
                 server_.broadcast_user_list();
                 server_.broadcast_room_list();
+                server_.broadcast_role_list();
 
                 std::vector<Message> recent =
-                    server_.fetch_initial_history(current_room_id_, 10);
+                    server_.fetch_initial_history(current_room_id_.load(), 10);
                 deliver(
                     AsioServer::build_packet(PacketType::HistoryBatch,
                                              Message::serialize_batch(recent)));
@@ -118,8 +120,18 @@ void ClientSession::read_payload(uint32_t body_length) {
                 return;
               }
 
+              if (!server_.room_exists(data_str) &&
+                  !server_.user_has_permission(authenticated_user_id_,
+                                               Permission::CreateRooms)) {
+                deliver(AsioServer::build_packet(
+                    PacketType::CommandError,
+                    "Permission denied: You cannot create new rooms."));
+                read_header();
+                return;
+              }
+
               int new_room_id = server_.get_or_create_room(data_str);
-              current_room_id_ = new_room_id;
+              current_room_id_.store(new_room_id);
 
               std::cout << "[INFO] User " << authenticated_user_id_
                         << " joined room '" << data_str << "' (#" << new_room_id
@@ -130,8 +142,7 @@ void ClientSession::read_payload(uint32_t body_length) {
                                                std::to_string(new_room_id)));
 
               std::vector<Message> recent =
-                  server_.fetch_initial_history(current_room_id_, 10);
-
+                  server_.fetch_initial_history(current_room_id_.load(), 10);
               deliver(AsioServer::build_packet(
                   PacketType::HistoryBatch, Message::serialize_batch(recent)));
             } else if (type == PacketType::SingleMessage) {
@@ -140,7 +151,17 @@ void ClientSession::read_payload(uint32_t body_length) {
                 return;
               }
 
+              if (!server_.user_has_permission(authenticated_user_id_,
+                                               Permission::SendMessages)) {
+                deliver(AsioServer::build_packet(
+                    PacketType::CommandError,
+                    "Permission denied: You cannot send messages."));
+                read_header();
+                return;
+              }
+
               Message incoming = Message::deserialize(data_str);
+
               incoming.user_id = authenticated_user_id_;
               incoming.room_id = current_room_id_;
               Message saved = server_.record_incoming_message(incoming);
@@ -329,6 +350,61 @@ std::unordered_map<int, std::string> AsioServer::get_rooms_snapshot() {
   std::lock_guard<std::mutex> lock(state_mutex_);
   return state_.get_rooms();
 }
+void AsioServer::broadcast_role_list() {
+  json::object obj;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    for (const auto &[u_id, role_names] : state_.get_user_role_names()) {
+      json::array arr;
+      for (const auto &r_name : role_names) {
+        arr.push_back(json::value(r_name));
+      }
+      obj[std::to_string(u_id)] = std::move(arr);
+    }
+  }
+
+  std::vector<uint8_t> packet =
+      build_packet(PacketType::RoleList, json::serialize(obj));
+
+  std::lock_guard<std::mutex> lock(sessions_mutex_);
+  for (const auto &session : sessions_) {
+    session->deliver(packet);
+  }
+}
+
+bool AsioServer::room_exists(const std::string &room_name) {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.get_room_id(room_name) != -1;
+}
+
+bool AsioServer::user_has_permission(int user_id, Permission perm) {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.user_has_permission(user_id, perm);
+}
+
+int AsioServer::create_role_admin(const std::string &name,
+                                  uint32_t permissions) {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.create_role(name, permissions);
+}
+
+bool AsioServer::assign_role_admin(int user_id, const std::string &role_name) {
+  bool ok = false;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    ok = state_.assign_role(user_id, role_name);
+  }
+  if (ok) {
+    broadcast_role_list();
+  }
+  return ok;
+}
+
+std::unordered_map<int, Role> AsioServer::get_roles_snapshot() {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.get_roles();
+}
+
 std::vector<uint8_t> AsioServer::build_packet(PacketType type,
                                               const std::string &payload) {
   uint32_t body_size = static_cast<uint32_t>(1 + payload.size());

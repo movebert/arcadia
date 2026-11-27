@@ -79,14 +79,16 @@ int main() {
     client.set_on_message([&](const Message &msg) {
       std::lock_guard<std::mutex> out_lock(cout_mutex);
       std::string sender_name;
+      std::string badge;
       {
         std::lock_guard<std::mutex> state_lock(state_mutex);
         sender_name = client_state.get_username(msg.user_id);
+        badge = client_state.get_user_badge(msg.user_id);
       }
       auto clean_ts = date::floor<std::chrono::seconds>(msg.timestamp);
       std::string time_str = date::format("%Y-%m-%d %T", clean_ts);
-      std::cout << "\r\033[2K" << "[" << time_str << "] | " << sender_name
-                << ": " << msg.message << "\n> " << std::flush;
+      std::cout << "\r\033[2K" << "[" << time_str << "] | " << badge
+                << sender_name << ": " << msg.message << "\n> " << std::flush;
     });
 
     client.connect(host, port, my_username, my_password, is_register);
@@ -112,8 +114,10 @@ int main() {
         std::lock_guard<std::mutex> state_lock(state_mutex);
         std::cout << "\r\033[2K--- Users ---\n";
         for (const auto &[id, user] : client_state.get_users()) {
-          std::cout << "#: " << id << " Name: " << user << "\n";
+          std::cout << "#: " << id << " " << client_state.get_user_badge(id)
+                    << "Name: " << user << "\n";
         }
+
         std::cout << "-------------\n> " << std::flush;
         continue;
       }
