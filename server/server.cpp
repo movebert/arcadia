@@ -11,7 +11,7 @@
 int main() {
   try {
     uint16_t port = 8080;
-    std::cout << "Enter port to host on (default 8080): ";
+    std::cout << "Enter port to host on (default 8080, you cannot use 5433) : ";
     std::string port_input;
     std::getline(std::cin, port_input);
     if (!port_input.empty()) {
