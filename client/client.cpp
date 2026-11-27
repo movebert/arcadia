@@ -2,16 +2,29 @@
 #include "asio_client.h"
 #include "date/date.h"
 #include "shared_asio.h"
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 #include <atomic>
 #include <boost/asio.hpp>
 #include <cstdint>
 #include <iostream>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 
 int main() {
+#ifdef _WIN32
+  HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+  DWORD dwMode = 0;
+  if (hOut != INVALID_HANDLE_VALUE && GetConsoleMode(hOut, &dwMode)) {
+    SetConsoleMode(hOut, dwMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+  }
+#endif
   try {
+
     std::string host = "127.0.0.1";
     uint16_t port = 8080;
 

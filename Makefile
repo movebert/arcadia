@@ -1,13 +1,15 @@
 CXX := g++
+CC := gcc
 CXXFLAGS := -std=c++20 -Wall -Wextra -g -Ideps/include -Iserver -Iclient -Ishared
-LDFLAGS := -lpthread
-SERVER_LIBS := deps/lib/libsodium.a -Ldeps/lib -Wl,-rpath,'$$ORIGIN/deps/lib' -lpqxx -lpq
+CFLAGS := -O2 -Ideps/include
+LDFLAGS := -lpthread -ldl
+SERVER_LIBS := deps/lib/libsodium.a
 
 SHARED_SRCS := server/message.cpp shared/shared_asio.cpp
 SHARED_OBJS := $(SHARED_SRCS:.cpp=.o)
 
 SERVER_SRCS := server/server.cpp server/asio_server.cpp server/user.cpp server/database.cpp
-SERVER_OBJS := $(SERVER_SRCS:.cpp=.o)
+SERVER_OBJS := $(SERVER_SRCS:.cpp=.o) deps/src/sqlite3.o
 SERVER_BIN := server_app
 
 CLIENT_SRCS := client/client.cpp client/asio_client.cpp
@@ -21,6 +23,9 @@ $(SERVER_BIN): $(SERVER_OBJS) $(SHARED_OBJS)
 
 $(CLIENT_BIN): $(CLIENT_OBJS) $(SHARED_OBJS)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
+
+deps/src/sqlite3.o: deps/src/sqlite3.c
+	$(CC) $(CFLAGS) -c $< -o $@
 
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@

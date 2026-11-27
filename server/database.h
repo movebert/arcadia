@@ -4,15 +4,13 @@
 #include "user.h"
 #include <cstdint>
 #include <map>
-#include <memory>
-#include <pqxx/pqxx>
+#include <sqlite3.h>
 #include <string>
 #include <unordered_map>
 
 class Database {
 public:
-  Database(std::string data_dir = "./pgdata", std::string db_name = "arcadia",
-           std::string db_user = "arcadia_user", int db_port = 5433);
+  explicit Database(const std::string &db_path = "arcadia.db");
   ~Database();
 
   Database(const Database &) = delete;
@@ -47,14 +45,8 @@ public:
   int insert_message(const Message &msg);
 
 private:
-  void ensure_postgres_running();
-  void ensure_database_exists();
+  void exec_sql(const char *sql);
   void ensure_tables_exist();
 
-  std::string data_dir_;
-  std::string db_name_;
-  std::string db_user_;
-  int db_port_;
-  bool started_by_us_ = false;
-  std::unique_ptr<pqxx::connection> conn_;
+  sqlite3 *db_ = nullptr;
 };

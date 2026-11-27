@@ -11,7 +11,7 @@
 int main() {
   try {
     uint16_t port = 8080;
-    std::cout << "Enter port to host on (default 8080, you cannot use 5433) : ";
+    std::cout << "Enter port to host on (default 8080): ";
     std::string port_input;
     std::getline(std::cin, port_input);
     if (!port_input.empty()) {
@@ -39,13 +39,15 @@ int main() {
     state.setIp(server_ip);
     state.setPort(port);
 
-    state.add_message(Message(
-        0, 0, 1,
-        " Welcome to Arcadia Chat! | Use /commands to find commands, /refresh "
-        "to redraw messages, /users to show users, /rooms to show rooms, /join "
-        "<room> to switch rooms, and /quit to quit.",
-        std::chrono::floor<std::chrono::milliseconds>(
-            std::chrono::system_clock::now())));
+    if (state.get_recent_messages(1, 1).empty()) {
+      state.add_message(Message(
+          0, 0, 1,
+          " Welcome to Arcadia Chat! | Use /commands to find commands, "
+          "/refresh to redraw messages, /users to show users, /rooms to show "
+          "rooms, /join <room> to switch rooms, and /quit to quit.",
+          std::chrono::floor<std::chrono::milliseconds>(
+              std::chrono::system_clock::now())));
+    }
 
     boost::asio::io_context io;
     AsioServer server(io, server_ip, port, state);
