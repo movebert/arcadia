@@ -1,5 +1,5 @@
 #include "asio_client.h"
-#include <arpa/inet.h>
+#include "shared_asio.h"
 #include <boost/json.hpp>
 #include <cstring>
 #include <iostream>
@@ -60,7 +60,7 @@ void AsioClient::join_room(const std::string &room_name) {
 
 void AsioClient::send_packet(PacketType type, const std::string &payload) {
   uint32_t body_size = static_cast<uint32_t>(1 + payload.size());
-  uint32_t net_size = htonl(body_size);
+  uint32_t net_size = host_to_net32(body_size);
 
   std::vector<uint8_t> packet(sizeof(net_size) + body_size);
   std::memcpy(packet.data(), &net_size, sizeof(net_size));
@@ -98,7 +98,7 @@ void AsioClient::read_header() {
       socket_, boost::asio::buffer(&incoming_length_, sizeof(incoming_length_)),
       [this](boost::system::error_code ec, std::size_t /*length*/) {
         if (!ec) {
-          uint32_t body_length = ntohl(incoming_length_);
+          uint32_t body_length = net_to_host32(incoming_length_);
           if (body_length < 2 || body_length > 1024 * 1024) {
             std::cerr << "\r\033[2K[ERROR] Invalid packet size from server.\n";
             close();
@@ -198,7 +198,15 @@ void AsioClient::read_payload(uint32_t body_length) {
 
 void AsioClient::close() {
   boost::asio::post(io_, [this]() {
+    if (!socket_.is_open()) {
+      return;
+    }
     boost::system::error_code ec;
-    socket_.close(ec);
+    ec = socket_.shutdown(boost::asio::ip::tcp::socket::shutdown_both, ec);
+    ec = socket_.close(ec);
+    if (ec && ec != boost::asio::error::not_connected) {
+      std::cerr << "\r\033[2K[WARN] Socket close error: " << ec.message()
+                << "\n";
+    }
   });
 }

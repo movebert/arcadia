@@ -1,5 +1,5 @@
 #include "asio_server.h"
-#include <arpa/inet.h>
+#include "shared_asio.h"
 #include <boost/json.hpp>
 #include <cstring>
 #include <iostream>
@@ -45,7 +45,7 @@ void ClientSession::read_header() {
       socket_, boost::asio::buffer(&incoming_length_, sizeof(incoming_length_)),
       [this, self](boost::system::error_code ec, std::size_t) {
         if (!ec) {
-          uint32_t body_length = ntohl(incoming_length_);
+          uint32_t body_length = net_to_host32(incoming_length_);
           if (body_length < 2 || body_length > 1024 * 1024) {
             std::cerr
                 << "[WARNING] Invalid packet size received. Dropping client.\n";
