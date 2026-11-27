@@ -6,7 +6,7 @@ It should be efficient enough to run on a potato.
 
 ## Compiling
 
-Everything you need (**Boost**, **libsodium**, and **SQLite**) is already bundled in `deps/`—you just need a C++20 compiler and **CMake** (or `make` on Linux).
+Everything you need (**Boost**, **libsodium**, and **SQLite**) is already bundled in `deps/` you just need a C++20 compiler and **CMake** (or `make` on Linux).
 
 * **Windows, macOS, & Linux (CMake):**
   ```bash
