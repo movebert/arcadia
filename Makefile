@@ -6,7 +6,7 @@ SERVER_LIBS := deps/lib/libsodium.a
 SHARED_SRCS := server/message.cpp shared/shared_asio.cpp
 SHARED_OBJS := $(SHARED_SRCS:.cpp=.o)
 
-SERVER_SRCS := server/server.cpp server/asio_server.cpp
+SERVER_SRCS := server/server.cpp server/asio_server.cpp server/user.cpp
 SERVER_OBJS := $(SERVER_SRCS:.cpp=.o)
 SERVER_BIN := server_app
 

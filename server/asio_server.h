@@ -20,7 +20,9 @@ enum class PacketType : uint8_t {
   Register = 6,
   AuthError = 7,
   JoinRoom = 8,
-  RoomList = 9
+  RoomList = 9,
+  RoleList = 10,
+  CommandError = 11
 };
 
 class AsioServer;
@@ -57,7 +59,15 @@ public:
   void broadcast(const Message &msg);
   void broadcast_user_list();
   void broadcast_room_list();
+  void broadcast_role_list();
   void remove_session(const std::shared_ptr<ClientSession> &session);
+
+  bool user_has_permission(int user_id, Permission perm);
+  bool room_exists(const std::string &room_name);
+  int create_role_admin(const std::string &name, uint32_t permissions);
+  bool assign_role_admin(int user_id, const std::string &role_name);
+  std::unordered_map<int, Role> get_roles_snapshot();
+
   int create_room_admin(const std::string &name);
   void rename_room_admin(int room_id, const std::string &new_name);
   void delete_room_admin(int room_id);

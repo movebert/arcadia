@@ -150,6 +150,20 @@ void AsioClient::read_payload(uint32_t body_length) {
               int room_id = std::stoi(data_str);
               std::lock_guard<std::mutex> lock(state_mutex_);
               state_.set_current_room(room_id);
+            } else if (type == PacketType::RoleList) {
+              auto obj = json::parse(data_str).as_object();
+              std::lock_guard<std::mutex> lock(state_mutex_);
+              for (const auto &[key, val] : obj) {
+                int id = std::stoi(std::string(key));
+                std::vector<std::string> role_names;
+                for (const auto &item : val.as_array()) {
+                  role_names.push_back(json::value_to<std::string>(item));
+                }
+                state_.set_user_roles(id, std::move(role_names));
+              }
+            } else if (type == PacketType::CommandError) {
+              std::cout << "\r\033[2K[SERVER] " << data_str << "\n> "
+                        << std::flush;
             } else if (type == PacketType::HistoryBatch) {
               std::vector<Message> batch = Message::deserialize_batch(data_str);
               {

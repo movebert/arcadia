@@ -22,11 +22,24 @@ public:
         user_name = user_it->second;
       }
 
+      std::string badge = get_user_badge(msg.user_id);
       auto clean_ts = date::floor<std::chrono::seconds>(msg.timestamp);
       std::string current_time = date::format("%Y-%m-%d %T", clean_ts);
-      std::cout << "[" << current_time << "]" << " | " << user_name << ":"
+      std::cout << "[" << current_time << "] | " << badge << user_name << ": "
                 << msg.message << "\n";
     }
+  }
+
+  void set_user_roles(int user_id, std::vector<std::string> roles) {
+    client_user_roles_[user_id] = std::move(roles);
+  }
+
+  std::string get_user_badge(int user_id) const {
+    auto it = client_user_roles_.find(user_id);
+    if (it != client_user_roles_.end() && !it->second.empty()) {
+      return "[" + it->second.back() + "] ";
+    }
+    return "";
   }
 
   void on_history_received(const std::vector<Message> &batch) {
@@ -85,5 +98,6 @@ private:
   std::map<int, Message> client_message_history;
   std::unordered_map<int, std::string> client_users = {};
   std::unordered_map<int, std::string> client_rooms = {};
+  std::unordered_map<int, std::vector<std::string>> client_user_roles_ = {};
   int current_room_id_ = 1;
 };

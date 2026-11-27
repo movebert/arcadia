@@ -68,7 +68,41 @@ int main() {
           std::cout << "#" << id << ": " << name << "\n";
         }
         std::cout << "--------------------\n";
+      } else if (line == "/roles") {
+        std::cout << "--- Active Roles ---\n";
+        for (const auto &[id, role] : server.get_roles_snapshot()) {
+          std::cout << "#" << id << ": " << role.name
+                    << " (mask: " << role.permissions << ")\n";
+        }
+        std::cout << "--------------------\n";
+      } else if (line.rfind("/createrole ", 0) == 0) {
+        std::istringstream iss(line.substr(12));
+        std::string r_name, perms;
+        if (iss >> r_name >> perms) {
+          int id =
+              server.create_role_admin(r_name, User::parsePermissions(perms));
+          std::cout << "[ADMIN] Created role '" << r_name << "' (#" << id
+                    << ")\n";
+        } else {
+          std::cout << "Usage: /createrole <name> "
+                       "<send,create,delete,rename,kick,roles,all>\n";
+        }
+      } else if (line.rfind("/assignrole ", 0) == 0) {
+        std::istringstream iss(line.substr(12));
+        int u_id = 0;
+        std::string r_name;
+        if (iss >> u_id >> r_name) {
+          if (server.assign_role_admin(u_id, r_name)) {
+            std::cout << "[ADMIN] Assigned '" << r_name << "' to user #" << u_id
+                      << "\n";
+          } else {
+            std::cout << "[WARN] Invalid user ID or role name.\n";
+          }
+        } else {
+          std::cout << "Usage: /assignrole <user_id> <role_name>\n";
+        }
       } else if (line.rfind("/createroom ", 0) == 0) {
+
         std::string name = line.substr(12);
         if (!name.empty()) {
           int id = server.create_room_admin(name);
