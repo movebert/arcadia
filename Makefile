@@ -1,12 +1,12 @@
 CXX := g++
 CXXFLAGS := -std=c++20 -Wall -Wextra -g -Ideps/include -Iserver -Iclient -Ishared
 LDFLAGS := -lpthread
-SERVER_LIBS := deps/lib/libsodium.a
+SERVER_LIBS := deps/lib/libsodium.a -lpqxx -lpq
 
 SHARED_SRCS := server/message.cpp shared/shared_asio.cpp
 SHARED_OBJS := $(SHARED_SRCS:.cpp=.o)
 
-SERVER_SRCS := server/server.cpp server/asio_server.cpp server/user.cpp
+SERVER_SRCS := server/server.cpp server/asio_server.cpp server/user.cpp server/database.cpp
 SERVER_OBJS := $(SERVER_SRCS:.cpp=.o)
 SERVER_BIN := server_app
 

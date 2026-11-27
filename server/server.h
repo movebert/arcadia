@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <database.h>
 #include <iostream>
 #include <map>
 #include <sodium.h>
@@ -24,37 +25,50 @@ class ServerInstance {
 public:
   ServerInstance()
       : ip("127.0.0.1"), port(8080), last_message_id(0), message_history(),
-        user_amount(0), room_amount(0), role_amount_(0), users(), rooms(),
-        rooms_to_id(), room_history() {
+        user_amount(0), room_amount(0), role_amount_(0), db_(), users(),
+        rooms(), rooms_to_id(), room_history() {
     if (sodium_init() < 0) {
       throw std::runtime_error("Failed to initialize libsodium");
     }
-    create_room("General");
-    create_role("Member", static_cast<uint32_t>(Permission::SendMessages));
-    create_role("Moderator", static_cast<uint32_t>(Permission::SendMessages |
-                                                   Permission::CreateRooms |
-                                                   Permission::RenameRooms |
-                                                   Permission::KickUsers));
-    create_role("Admin", static_cast<uint32_t>(Permission::All));
-  }
 
-  ServerInstance(std::string s_ip, int s_port, int s_message_id,
-                 int s_user_amount, int s_room_amount,
-                 std::unordered_map<int, std::string> s_rooms,
-                 std::unordered_map<std::string, int> s_rooms_to_id,
-                 std::unordered_map<int, std::map<int, Message>> s_room_history,
-                 std::map<int, Message> s_message_history,
-                 std::unordered_map<int, User> s_users)
-      : ip(std::move(s_ip)), port(s_port), last_message_id(s_message_id),
-        room_amount(s_room_amount), rooms(s_rooms), rooms_to_id(s_rooms_to_id),
-        room_history(s_room_history),
-        message_history(std::move(s_message_history)),
-        user_amount(s_user_amount), users(std::move(s_users)) {
-    if (sodium_init() < 0) {
-      throw std::runtime_error("Failed to initialize libsodium");
+    db_.load_roles(roles, role_to_id_, role_amount_);
+    db_.load_users(users, username_to_id_, user_amount);
+    db_.load_rooms(rooms, rooms_to_id, room_amount);
+    db_.load_messages(room_history, last_message_id);
+
+    if (rooms.empty()) {
+      create_room("General");
+    }
+    if (roles.empty()) {
+      create_role("Member", static_cast<uint32_t>(Permission::SendMessages));
+      create_role("Moderator", static_cast<uint32_t>(Permission::SendMessages |
+                                                     Permission::CreateRooms |
+                                                     Permission::RenameRooms |
+                                                     Permission::KickUsers));
+      create_role("Admin", static_cast<uint32_t>(Permission::All));
     }
   }
 
+  // no need for this since PostgreSQL handles this, but keeping it here for
+  // later.
+
+  // ServerInstance(std::string s_ip, int s_port, int s_message_id,
+  //                int s_user_amount, int s_room_amount,
+  //                std::unordered_map<int, std::string> s_rooms,
+  //                std::unordered_map<std::string, int> s_rooms_to_id,
+  //                std::unordered_map<int, std::map<int, Message>>
+  //                s_room_history, std::map<int, Message> s_message_history,
+  //                std::unordered_map<int, User> s_users)
+  //     : ip(std::move(s_ip)), port(s_port), last_message_id(s_message_id),
+  //       room_amount(s_room_amount), rooms(s_rooms),
+  //       rooms_to_id(s_rooms_to_id), room_history(s_room_history),
+  //       message_history(std::move(s_message_history)),
+  //       user_amount(s_user_amount), users(std::move(s_users)) {
+  //   if (sodium_init() < 0) {
+  //     throw std::runtime_error("Failed to initialize libsodium");
+  //   }
+  // }
+  //
   ~ServerInstance() {
     message_history.clear();
     room_history.clear();
@@ -78,14 +92,18 @@ public:
     if (it != rooms_to_id.end()) {
       return it->second;
     }
-    ++room_amount;
-    rooms[room_amount] = new_room;
-    rooms_to_id[new_room] = room_amount;
-    return room_amount;
+    int id = db_.insert_room(new_room);
+    if (id > room_amount) {
+      room_amount = id;
+    }
+    rooms[id] = new_room;
+    rooms_to_id[new_room] = id;
+    return id;
   }
 
   void rename_room(int room_id, std::string new_name) {
     if (rooms.find(room_id) != rooms.end()) {
+      db_.update_room_name(room_id, new_name);
       rooms_to_id.erase(rooms[room_id]);
       rooms[room_id] = new_name;
       rooms_to_id[new_name] = room_id;
@@ -97,6 +115,7 @@ public:
       return;
     }
     if (rooms.find(room_id) != rooms.end()) {
+      db_.delete_room(room_id);
       rooms_to_id.erase(rooms[room_id]);
       rooms.erase(room_id);
       room_history.erase(room_id);
@@ -114,9 +133,11 @@ public:
     }
     return -1;
   }
-
   Message add_message(Message new_message) {
-    new_message.message_id = ++last_message_id;
+    new_message.message_id = db_.insert_message(new_message);
+    if (new_message.message_id > last_message_id) {
+      last_message_id = new_message.message_id;
+    }
     room_history[new_message.room_id][new_message.message_id] = new_message;
     return new_message;
   }
@@ -180,16 +201,18 @@ public:
     }
     return result;
   }
-
   int create_role(const std::string &name, uint32_t permissions) {
     auto it = role_to_id_.find(name);
     if (it != role_to_id_.end()) {
       return it->second;
     }
-    ++role_amount_;
-    roles[role_amount_] = Role{role_amount_, name, permissions};
-    role_to_id_[name] = role_amount_;
-    return role_amount_;
+    int id = db_.insert_role(name, permissions);
+    if (id > role_amount_) {
+      role_amount_ = id;
+    }
+    roles[id] = Role{id, name, permissions};
+    role_to_id_[name] = id;
+    return id;
   }
 
   bool assign_role(int user_id, const std::string &role_name) {
@@ -198,6 +221,7 @@ public:
     if (u_it == users.end() || r_it == role_to_id_.end()) {
       return false;
     }
+    db_.insert_user_role(user_id, r_it->second);
     u_it->second.addRole(r_it->second);
     return true;
   }
@@ -236,14 +260,21 @@ public:
       return -1;
     }
 
-    ++user_amount;
-    User new_user(user_amount, username, 1, hash_password(password));
-    if (user_amount == 1) {
+    std::string hashed = hash_password(password);
+    int new_id = db_.insert_user(username, hashed, 1);
+    if (new_id > user_amount) {
+      user_amount = new_id;
+    }
+
+    User new_user(new_id, username, 1, std::move(hashed));
+    if (new_id == 1) {
+      db_.insert_user_role(new_id, 3);
       new_user.addRole(3);
     }
-    users[user_amount] = std::move(new_user);
-    username_to_id_[username] = user_amount;
-    return user_amount;
+
+    users[new_id] = std::move(new_user);
+    username_to_id_[username] = new_id;
+    return new_id;
   }
 
   int login_account(const std::string &username, const std::string &password) {
@@ -275,4 +306,5 @@ private:
   std::unordered_map<std::string, int> username_to_id_;
   std::unordered_map<int, Role> roles = {};
   std::unordered_map<std::string, int> role_to_id_ = {};
+  Database db_;
 };
