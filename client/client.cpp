@@ -70,7 +70,8 @@ int main() {
     client.set_on_history([&]() {
       std::lock_guard<std::mutex> out_lock(cout_mutex);
       std::lock_guard<std::mutex> state_lock(state_mutex);
-      std::cout << "\r\033[2K--- Recent Chat History ---\n";
+      std::cout << "\r\033[2K--- Room: " << client_state.get_current_room_name()
+                << " ---\n";
       client_state.draw_messages();
       std::cout << "---------------------------\n> " << std::flush;
     });
@@ -100,7 +101,8 @@ int main() {
       if (line == "/refresh") {
         std::lock_guard<std::mutex> out_lock(cout_mutex);
         std::lock_guard<std::mutex> state_lock(state_mutex);
-        std::cout << "\r\033[2K--- Chat History ---\n";
+        std::cout << "\r\033[2K--- Room: "
+                  << client_state.get_current_room_name() << " ---\n";
         client_state.draw_messages();
         std::cout << "--------------------\n> " << std::flush;
         continue;
@@ -115,12 +117,31 @@ int main() {
         std::cout << "-------------\n> " << std::flush;
         continue;
       }
-      if (line == "/commands") {
+      if (line == "/rooms") {
         std::lock_guard<std::mutex> out_lock(cout_mutex);
         std::lock_guard<std::mutex> state_lock(state_mutex);
-        std::cout << "\r\033[2K--- Commands ---\n";
-        std::cout << "/quit, /refresh, /users" << "\n";
+        std::cout << "\r\033[2K--- Rooms ---\n";
+        for (const auto &[id, room] : client_state.get_rooms()) {
+          std::cout << "#: " << id << " Room: " << room << "\n";
+        }
         std::cout << "-------------\n> " << std::flush;
+        continue;
+      }
+      if (line.rfind("/join ", 0) == 0) {
+        std::string room_name = line.substr(6);
+        if (!room_name.empty()) {
+          client.join_room(room_name);
+        } else {
+          std::lock_guard<std::mutex> out_lock(cout_mutex);
+          std::cout << "\r\033[2KUsage: /join <room_name>\n> " << std::flush;
+        }
+        continue;
+      }
+      if (line == "/commands") {
+        std::lock_guard<std::mutex> out_lock(cout_mutex);
+        std::cout << "\r\033[2K--- Commands ---\n";
+        std::cout << "/quit, /refresh, /users, /rooms, /join <room_name>\n";
+        std::cout << "----------------\n> " << std::flush;
         continue;
       }
       if (!line.empty()) {

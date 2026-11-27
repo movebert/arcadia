@@ -1,8 +1,8 @@
 #pragma once
-
 #include "message.h"
 #include "server.h"
 #include <algorithm>
+#include <atomic>
 #include <boost/asio.hpp>
 #include <cstdint>
 #include <deque>
@@ -18,7 +18,9 @@ enum class PacketType : uint8_t {
   Welcome = 4,
   UserList = 5,
   Register = 6,
-  AuthError = 7
+  AuthError = 7,
+  JoinRoom = 8,
+  RoomList = 9
 };
 
 class AsioServer;
@@ -29,6 +31,9 @@ public:
 
   void start();
   void deliver(const std::vector<uint8_t> &packet);
+  int get_room_id() const { return current_room_id_.load(); }
+  void set_room_id(int room_id) { current_room_id_.store(room_id); }
+  std::unordered_map<int, std::string> get_rooms_snapshot();
 
 private:
   void read_header();
@@ -39,7 +44,7 @@ private:
   AsioServer &server_;
 
   int authenticated_user_id_ = -1;
-
+  std::atomic<int> current_room_id_{1};
   uint32_t incoming_length_ = 0;
   std::vector<uint8_t> payload_buffer_;
   std::deque<std::vector<uint8_t>> write_queue_;
@@ -47,16 +52,21 @@ private:
 
 class AsioServer {
 public:
-  AsioServer(boost::asio::io_context &io, uint16_t port, ServerInstance &state);
-
+  AsioServer(boost::asio::io_context &io, const std::string &ip, uint16_t port,
+             ServerInstance &state);
   void broadcast(const Message &msg);
   void broadcast_user_list();
+  void broadcast_room_list();
   void remove_session(const std::shared_ptr<ClientSession> &session);
-
+  int create_room_admin(const std::string &name);
+  void rename_room_admin(int room_id, const std::string &new_name);
+  void delete_room_admin(int room_id);
+  std::unordered_map<int, std::string> get_rooms_snapshot();
   int register_account(const std::string &username,
                        const std::string &password);
   int login_account(const std::string &username, const std::string &password);
-  std::vector<Message> fetch_initial_history(int count = 10);
+  int get_or_create_room(const std::string &room_name);
+  std::vector<Message> fetch_initial_history(int room_id, int count = 10);
   Message record_incoming_message(const Message &incoming);
 
   static std::vector<uint8_t> build_packet(PacketType type,
@@ -68,7 +78,6 @@ private:
   boost::asio::ip::tcp::acceptor acceptor_;
   ServerInstance &state_;
   std::mutex state_mutex_;
-
   std::vector<std::shared_ptr<ClientSession>> sessions_;
   std::mutex sessions_mutex_;
 };

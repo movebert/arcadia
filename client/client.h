@@ -30,6 +30,7 @@ public:
   }
 
   void on_history_received(const std::vector<Message> &batch) {
+    client_message_history.clear();
     for (const auto &msg : batch) {
       client_message_history[msg.message_id] = msg;
     }
@@ -42,6 +43,25 @@ public:
   void set_user(int user_id, const std::string &username) {
     client_users[user_id] = username;
   }
+
+  void set_room(int room_id, const std::string &room_name) {
+    client_rooms[room_id] = room_name;
+  }
+
+  const std::unordered_map<int, std::string> &get_rooms() const {
+    return client_rooms;
+  }
+
+  void set_current_room(int room_id) { current_room_id_ = room_id; }
+
+  std::string get_current_room_name() const {
+    auto it = client_rooms.find(current_room_id_);
+    if (it != client_rooms.end()) {
+      return it->second;
+    }
+    return "General";
+  }
+  void clear_rooms() { client_rooms.clear(); }
 
   void update_users(const std::unordered_map<int, std::string> &updated_users) {
     client_users = updated_users;
@@ -64,4 +84,6 @@ public:
 private:
   std::map<int, Message> client_message_history;
   std::unordered_map<int, std::string> client_users = {};
+  std::unordered_map<int, std::string> client_rooms = {};
+  int current_room_id_ = 1;
 };

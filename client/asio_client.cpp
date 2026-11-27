@@ -41,11 +41,21 @@ void AsioClient::connect(const std::string &host, uint16_t port,
 }
 
 void AsioClient::send_message(const std::string &text) {
+  if (assigned_user_id_ <= 0) {
+    return;
+  }
   auto now = std::chrono::floor<std::chrono::milliseconds>(
       std::chrono::system_clock::now());
 
-  Message draft(0, assigned_user_id_, text, now);
+  Message draft(0, assigned_user_id_, 1, text, now);
   send_packet(PacketType::SingleMessage, draft.serialize());
+}
+
+void AsioClient::join_room(const std::string &room_name) {
+  if (assigned_user_id_ <= 0 || room_name.empty()) {
+    return;
+  }
+  send_packet(PacketType::JoinRoom, room_name);
 }
 
 void AsioClient::send_packet(PacketType type, const std::string &payload) {
@@ -115,7 +125,6 @@ void AsioClient::read_payload(uint32_t body_length) {
             std::string data_str(
                 reinterpret_cast<const char *>(payload_buffer_.data() + 1),
                 payload_buffer_.size() - 1);
-
             if (type == PacketType::Welcome) {
               assigned_user_id_ = std::stoi(data_str);
             } else if (type == PacketType::AuthError) {
@@ -129,6 +138,18 @@ void AsioClient::read_payload(uint32_t body_length) {
                 int id = std::stoi(std::string(key));
                 state_.set_user(id, json::value_to<std::string>(val));
               }
+            } else if (type == PacketType::RoomList) {
+              auto obj = json::parse(data_str).as_object();
+              std::lock_guard<std::mutex> lock(state_mutex_);
+              state_.clear_rooms();
+              for (const auto &[key, val] : obj) {
+                int id = std::stoi(std::string(key));
+                state_.set_room(id, json::value_to<std::string>(val));
+              }
+            } else if (type == PacketType::JoinRoom) {
+              int room_id = std::stoi(data_str);
+              std::lock_guard<std::mutex> lock(state_mutex_);
+              state_.set_current_room(room_id);
             } else if (type == PacketType::HistoryBatch) {
               std::vector<Message> batch = Message::deserialize_batch(data_str);
               {
