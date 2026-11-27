@@ -1,0 +1,2 @@
+2026-11-27 16:39:49.190 EST [45891] LOG:  redirecting log output to logging collector process
+2026-11-27 16:39:49.190 EST [45891] HINT:  Future log output will appear in directory "log".
