@@ -16,14 +16,15 @@ struct Attachment {
 
 struct Message {
   Message()
-      : message_id(0), user_id(0),
+      : message_id(0), user_id(0), room_id(1),
         timestamp(std::chrono::floor<std::chrono::milliseconds>(
             std::chrono::system_clock::now())),
         message("") {}
-  Message(int m_id, int u_id, std::string u_message,
+
+  Message(int m_id, int u_id, int r_id, std::string u_message,
           date::sys_time<std::chrono::milliseconds> u_timestamp)
-      : message_id(m_id), user_id(u_id), message(std::move(u_message)),
-        timestamp(u_timestamp) {}
+      : message_id(m_id), user_id(u_id), room_id(r_id), timestamp(u_timestamp),
+        message(std::move(u_message)) {}
 
   std::string serialize() const;
 
@@ -34,7 +35,8 @@ struct Message {
 
   int message_id;
   int user_id;
+  int room_id;
   date::sys_time<std::chrono::milliseconds> timestamp;
   std::string message;
-  std::vector<Attachment> attachments; // this is for later.
+  std::vector<Attachment> attachments;
 };

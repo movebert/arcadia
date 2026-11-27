@@ -17,7 +17,9 @@ enum class PacketType : uint8_t {
   Welcome = 4,
   UserList = 5,
   Register = 6,
-  AuthError = 7
+  AuthError = 7,
+  JoinRoom = 8,
+  RoomList = 9
 };
 
 class AsioClient {
@@ -34,6 +36,7 @@ public:
                bool is_register);
 
   void send_message(const std::string &text);
+  void join_room(const std::string &room_name);
   void close();
 
   void set_on_message(MessageCallback cb) { on_message_cb_ = std::move(cb); }

@@ -8,6 +8,7 @@ void tag_invoke(boost::json::value_from_tag, boost::json::value &jv,
                 const Message &msg) {
   jv = {{"message_id", msg.message_id},
         {"user_id", msg.user_id},
+        {"room_id", msg.room_id},
         {"timestamp", msg.timestamp.time_since_epoch().count()},
         {"message", msg.message}};
 }
@@ -19,6 +20,10 @@ Message tag_invoke(boost::json::value_to_tag<Message>,
 
   int m_id = boost::json::value_to<int>(obj.at("message_id"));
   int u_id = boost::json::value_to<int>(obj.at("user_id"));
+  int r_id = 1;
+  if (obj.contains("room_id")) {
+    r_id = boost::json::value_to<int>(obj.at("room_id"));
+  }
   int64_t raw_ms = boost::json::value_to<int64_t>(obj.at("timestamp"));
   std::string message_text =
       boost::json::value_to<std::string>(obj.at("message"));
@@ -26,7 +31,7 @@ Message tag_invoke(boost::json::value_to_tag<Message>,
   date::sys_time<std::chrono::milliseconds> ts{
       std::chrono::milliseconds{raw_ms}};
 
-  return Message(m_id, u_id, std::move(message_text), ts);
+  return Message(m_id, u_id, r_id, std::move(message_text), ts);
 }
 
 std::string Message::serialize() const {

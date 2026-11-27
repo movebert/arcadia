@@ -97,18 +97,43 @@ void ClientSession::read_payload(uint32_t body_length) {
                     AsioServer::build_packet(PacketType::AuthError, err_msg));
               } else {
                 authenticated_user_id_ = user_id;
+                current_room_id_ = 1;
                 std::cout << "[INFO] User '" << username
                           << "' authenticated with ID " << user_id << "\n";
 
                 deliver(AsioServer::build_packet(PacketType::Welcome,
                                                  std::to_string(user_id)));
                 server_.broadcast_user_list();
+                server_.broadcast_room_list();
 
-                std::vector<Message> recent = server_.fetch_initial_history(10);
+                std::vector<Message> recent =
+                    server_.fetch_initial_history(current_room_id_, 10);
                 deliver(
                     AsioServer::build_packet(PacketType::HistoryBatch,
                                              Message::serialize_batch(recent)));
               }
+            } else if (type == PacketType::JoinRoom) {
+              if (authenticated_user_id_ <= 0) {
+                read_header();
+                return;
+              }
+
+              int new_room_id = server_.get_or_create_room(data_str);
+              current_room_id_ = new_room_id;
+
+              std::cout << "[INFO] User " << authenticated_user_id_
+                        << " joined room '" << data_str << "' (#" << new_room_id
+                        << ")\n";
+
+              server_.broadcast_room_list();
+              deliver(AsioServer::build_packet(PacketType::JoinRoom,
+                                               std::to_string(new_room_id)));
+
+              std::vector<Message> recent =
+                  server_.fetch_initial_history(current_room_id_, 10);
+
+              deliver(AsioServer::build_packet(
+                  PacketType::HistoryBatch, Message::serialize_batch(recent)));
             } else if (type == PacketType::SingleMessage) {
               if (authenticated_user_id_ <= 0) {
                 read_header();
@@ -117,6 +142,7 @@ void ClientSession::read_payload(uint32_t body_length) {
 
               Message incoming = Message::deserialize(data_str);
               incoming.user_id = authenticated_user_id_;
+              incoming.room_id = current_room_id_;
               Message saved = server_.record_incoming_message(incoming);
 
               auto clean_ts =
@@ -142,9 +168,10 @@ void ClientSession::read_payload(uint32_t body_length) {
       });
 }
 
-AsioServer::AsioServer(boost::asio::io_context &io, uint16_t port,
-                       ServerInstance &state)
-    : acceptor_(io, tcp::endpoint(tcp::v4(), port)), state_(state) {
+AsioServer::AsioServer(boost::asio::io_context &io, const std::string &ip,
+                       uint16_t port, ServerInstance &state)
+    : acceptor_(io, tcp::endpoint(boost::asio::ip::make_address(ip), port)),
+      state_(state) {
   do_accept();
 }
 
@@ -176,7 +203,9 @@ void AsioServer::broadcast(const Message &msg) {
 
   std::lock_guard<std::mutex> lock(sessions_mutex_);
   for (const auto &session : sessions_) {
-    session->deliver(packet);
+    if (session->get_room_id() == msg.room_id) {
+      session->deliver(packet);
+    }
   }
 }
 
@@ -216,16 +245,90 @@ int AsioServer::login_account(const std::string &username,
   return state_.login_account(username, password);
 }
 
-std::vector<Message> AsioServer::fetch_initial_history(int count) {
+void AsioServer::broadcast_room_list() {
+  json::object obj;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    for (const auto &[id, name] : state_.get_rooms()) {
+      obj[std::to_string(id)] = name;
+    }
+  }
+
+  std::vector<uint8_t> packet =
+      build_packet(PacketType::RoomList, json::serialize(obj));
+
+  std::lock_guard<std::mutex> lock(sessions_mutex_);
+  for (const auto &session : sessions_) {
+    session->deliver(packet);
+  }
+}
+
+int AsioServer::get_or_create_room(const std::string &room_name) {
   std::lock_guard<std::mutex> lock(state_mutex_);
-  return state_.get_recent_messages(count);
+  return state_.create_room(room_name);
+}
+
+std::vector<Message> AsioServer::fetch_initial_history(int room_id, int count) {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.get_recent_messages(room_id, count);
 }
 
 Message AsioServer::record_incoming_message(const Message &incoming) {
   std::lock_guard<std::mutex> lock(state_mutex_);
   return state_.add_message(incoming);
 }
+// In server/asio_server.cpp:
+int AsioServer::create_room_admin(const std::string &name) {
+  int id = -1;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    id = state_.create_room(name);
+  }
+  broadcast_room_list();
+  return id;
+}
 
+void AsioServer::rename_room_admin(int room_id, const std::string &new_name) {
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    state_.rename_room(room_id, new_name);
+  }
+  broadcast_room_list();
+}
+
+void AsioServer::delete_room_admin(int room_id) {
+  if (room_id == 1) {
+    return;
+  }
+
+  std::vector<Message> general_history;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    state_.delete_room(room_id);
+    general_history = state_.get_recent_messages(1, 10);
+  }
+
+  broadcast_room_list();
+
+  std::vector<uint8_t> join_general_packet =
+      build_packet(PacketType::JoinRoom, "1");
+  std::vector<uint8_t> history_packet = build_packet(
+      PacketType::HistoryBatch, Message::serialize_batch(general_history));
+
+  std::lock_guard<std::mutex> lock(sessions_mutex_);
+  for (const auto &session : sessions_) {
+    if (session->get_room_id() == room_id) {
+      session->set_room_id(1);
+      session->deliver(join_general_packet);
+      session->deliver(history_packet);
+    }
+  }
+}
+
+std::unordered_map<int, std::string> AsioServer::get_rooms_snapshot() {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.get_rooms();
+}
 std::vector<uint8_t> AsioServer::build_packet(PacketType type,
                                               const std::string &payload) {
   uint32_t body_size = static_cast<uint32_t>(1 + payload.size());
