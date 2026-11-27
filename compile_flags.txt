@@ -1,6 +1,10 @@
 -std=c++20
+-Wall
+-Wextra
 -Ideps/include
+-Ideps/libsodium/src/libsodium/include
+-Ibuild/generated
 -Iserver
 -Iclient
 -Ishared
--xc++
+
