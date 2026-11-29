@@ -1,0 +1,427 @@
+import { Button, VerticalBox, HorizontalBox, LineEdit, ScrollView, CheckBox } from "std-widgets.slint";
+
+export struct ChatMessage {
+    sender: string,
+    text: string,
+    timestamp: string,
+}
+
+export struct ChannelInfo {
+    id: int,
+    name: string,
+    is-voice: bool,
+    has-unread: bool,
+}
+
+export struct UserInfo {
+    id: int,
+    name: string,
+    badge: string,
+}
+
+export struct RoleInfo {
+    id: int,
+    name: string,
+    permissions: int,
+}
+
+export component ChatScreen inherits Rectangle {
+    in property <[ChannelInfo]> channels: [];
+    in property <[ChatMessage]> messages: [];
+    in property <[UserInfo]> users: [];
+    in property <[RoleInfo]> roles: [];
+    in-out property <int> active-channel-id: 1;
+    in-out property <string> active-channel-name: "General";
+    in-out property <string> command-error: "";
+
+    in-out property <bool> show-role-modal: false;
+    in-out property <int> selected-user-id: -1;
+    in-out property <string> selected-user-name: "";
+
+    callback send-message(string);
+    callback select-channel(int);
+    callback create-channel(string);
+    callback delete-channel(int);
+    callback create-role(string, int);
+    callback delete-role(string);
+    callback assign-role(int, string);
+
+    HorizontalLayout {
+        width: 100%;
+        height: 100%;
+
+        // 1. LEFT SIDEBAR: Rooms (Add & Delete)
+        Rectangle {
+            preferred-width: 210px;
+            min-width: 160px;
+            max-width: 210px;
+            horizontal-stretch: 0;
+            background: #2b2d31;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+
+                Text {
+                    text: "ARCADIA";
+                    color: #f2f3f5;
+                    font-size: 16px;
+                    font-weight: 700;
+                }
+
+                Rectangle { height: 1px; background: #3f4147; }
+
+                ScrollView {
+                    vertical-stretch: 1;
+
+                    VerticalBox {
+                        padding: 0px;
+                        spacing: 4px;
+                        alignment: start;
+
+                        for ch in root.channels: Rectangle {
+                            height: 34px;
+                            border-radius: 4px;
+                            background: ch.id == root.active-channel-id ? #404249 : (touch.has-hover ? #35373c : transparent);
+
+                            touch := TouchArea {
+                                clicked => {
+                                    root.active-channel-id = ch.id;
+                                    root.active-channel-name = ch.name;
+                                    root.select-channel(ch.id);
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 6px;
+                                spacing: 4px;
+
+                                Text {
+                                    text: "# " + ch.name;
+                                    color: ch.id == root.active-channel-id ? #ffffff : #949ba4;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+
+                                if (ch.id != 1): Rectangle {
+                                    width: 22px;
+                                    height: 22px;
+                                    border-radius: 4px;
+                                    background: del-touch.has-hover ? #da373c : #3f4147;
+
+                                    del-touch := TouchArea {
+                                        clicked => { root.delete-channel(ch.id); }
+                                    }
+
+                                    Text {
+                                        text: "×";
+                                        color: #ffffff;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 4px;
+                    new-room-input := LineEdit {
+                        placeholder-text: "New room...";
+                        horizontal-stretch: 1;
+                        accepted(text) => {
+                            if (text != "") {
+                                root.create-channel(text);
+                                self.text = "";
+                            }
+                        }
+                    }
+                    Button {
+                        text: "+";
+                        clicked => {
+                            if (new-room-input.text != "") {
+                                root.create-channel(new-room-input.text);
+                                new-room-input.text = "";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. CENTER AREA: Header, Error Banner, Feed, Input
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 280px;
+
+            Rectangle {
+                height: 48px;
+                background: #313338;
+                HorizontalBox {
+                    padding-left: 16px;
+                    alignment: start;
+                    Text {
+                        text: "# " + root.active-channel-name;
+                        color: #f2f3f5;
+                        font-size: 16px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: #26282c; }
+
+            if (root.command-error != ""): Rectangle {
+                height: 36px;
+                background: #da373c;
+                HorizontalBox {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text {
+                        text: root.command-error;
+                        color: #ffffff;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Dismiss";
+                        clicked => { root.command-error = ""; }
+                    }
+                }
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    padding: 16px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    for msg in root.messages: VerticalLayout {
+                        spacing: 2px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: msg.sender; color: #f2f3f5; font-weight: 700; font-size: 14px; }
+                            Text { text: msg.timestamp; color: #949ba4; font-size: 11px; vertical-alignment: bottom; }
+                        }
+                        Text { text: msg.text; color: #dbdee1; font-size: 14px; wrap: word-wrap; }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 68px;
+                background: #313338;
+                HorizontalBox {
+                    padding: 12px;
+                    spacing: 8px;
+                    message-input := LineEdit {
+                        placeholder-text: "Message #" + root.active-channel-name;
+                        horizontal-stretch: 1;
+                        accepted(text) => {
+                            if (text != "") {
+                                root.send-message(text);
+                                self.text = "";
+                            }
+                        }
+                    }
+                    Button {
+                        text: "Send";
+                        clicked => {
+                            if (message-input.text != "") {
+                                root.send-message(message-input.text);
+                                message-input.text = "";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. RIGHT SIDEBAR: Members & Role Manager Trigger
+        Rectangle {
+            preferred-width: 200px;
+            min-width: 150px;
+            max-width: 200px;
+            horizontal-stretch: 0;
+            background: #2b2d31;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+
+                Button {
+                    text: "Manage Roles";
+                    clicked => { root.show-role-modal = true; }
+                }
+
+                Text {
+                    text: "MEMBERS";
+                    color: #949ba4;
+                    font-size: 12px;
+                    font-weight: 700;
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalBox {
+                        padding: 0px;
+                        spacing: 4px;
+                        alignment: start;
+
+                        for u in root.users: Rectangle {
+                            height: 32px;
+                            border-radius: 4px;
+                            background: u-touch.has-hover ? #35373c : transparent;
+
+                            u-touch := TouchArea {
+                                clicked => {
+                                    root.selected-user-id = u.id;
+                                    root.selected-user-name = u.name;
+                                    root.show-role-modal = true;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                Text {
+                                    text: u.badge + u.name;
+                                    color: #dbdee1;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. MODAL OVERLAY: Create, Delete & Assign Roles
+    if (root.show-role-modal): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+
+        TouchArea { clicked => { root.show-role-modal = false; } }
+
+        Rectangle {
+            width: Math.min(440px, root.width - 40px);
+            height: Math.min(480px, root.height - 40px);
+            background: #313338;
+            border-radius: 8px;
+
+            TouchArea { }
+
+            VerticalBox {
+                padding: 20px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    Text {
+                        text: "Server Roles & Assignments";
+                        color: #f2f3f5;
+                        font-size: 18px;
+                        font-weight: 700;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Close";
+                        clicked => { root.show-role-modal = false; }
+                    }
+                }
+
+                Text { text: "Create Role"; color: #949ba4; font-weight: 700; font-size: 12px; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    role-name-input := LineEdit {
+                        placeholder-text: "Role name (e.g. Mod)";
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Add";
+                        primary: true;
+                        clicked => {
+                            if (role-name-input.text != "") {
+                                root.create-role(
+                                    role-name-input.text,
+                                    (perm-send.checked ? 1 : 0) +
+                                    (perm-rooms.checked ? 6 : 0) +
+                                    (perm-roles.checked ? 32 : 0)
+                                );
+                                role-name-input.text = "";
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    perm-send := CheckBox { text: "Send"; checked: true; }
+                    perm-rooms := CheckBox { text: "Rooms"; }
+                    perm-roles := CheckBox { text: "Manage Roles"; }
+                }
+
+                Rectangle { height: 1px; background: #3f4147; }
+
+                Text {
+                    text: root.selected-user-id > 0
+                        ? "Roles (Click 'Assign' for " + root.selected-user-name + ")"
+                        : "Existing Roles (Click a user on the right sidebar to assign)";
+                    color: #949ba4;
+                    font-weight: 700;
+                    font-size: 12px;
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    min-height: 150px;
+
+                    VerticalLayout {
+                        spacing: 8px;
+                        alignment: start;
+
+                        for r in root.roles: Rectangle {
+                            height: 36px;
+                            background: #2b2d31;
+                            border-radius: 4px;
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+
+                                Text {
+                                    text: r.name + " (perms: " + r.permissions + ")";
+                                    color: #f2f3f5;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+
+                                if (root.selected-user-id > 0): Button {
+                                    text: "Assign";
+                                    clicked => { root.assign-role(root.selected-user-id, r.name); }
+                                }
+
+                                if (r.name != "Member" && r.name != "Admin"): Button {
+                                    text: "Delete";
+                                    clicked => { root.delete-role(r.name); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

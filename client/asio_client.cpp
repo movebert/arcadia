@@ -36,6 +36,9 @@ void AsioClient::connect(const std::string &host, uint16_t port,
         } else {
           std::cerr << "\r\033[2K[ERROR] Could not connect to server: "
                     << ec.message() << "\n";
+          if (on_auth_error_cb_) {
+            on_auth_error_cb_("Could not connect to server: " + ec.message());
+          }
         }
       });
 }
@@ -56,6 +59,41 @@ void AsioClient::join_room(const std::string &room_name) {
     return;
   }
   send_packet(PacketType::JoinRoom, room_name);
+}
+
+void AsioClient::delete_room(int room_id) {
+  if (assigned_user_id_ <= 0 || room_id <= 1) {
+    return;
+  }
+  send_packet(PacketType::DeleteRoom, std::to_string(room_id));
+}
+
+void AsioClient::create_role(const std::string &role_name,
+                             uint32_t permissions) {
+  if (assigned_user_id_ <= 0 || role_name.empty()) {
+    return;
+  }
+  json::object obj;
+  obj["name"] = role_name;
+  obj["permissions"] = permissions;
+  send_packet(PacketType::CreateRole, json::serialize(obj));
+}
+
+void AsioClient::delete_role(const std::string &role_name) {
+  if (assigned_user_id_ <= 0 || role_name.empty()) {
+    return;
+  }
+  send_packet(PacketType::DeleteRole, role_name);
+}
+
+void AsioClient::assign_role(int target_user_id, const std::string &role_name) {
+  if (assigned_user_id_ <= 0 || target_user_id <= 0 || role_name.empty()) {
+    return;
+  }
+  json::object obj;
+  obj["user_id"] = target_user_id;
+  obj["role_name"] = role_name;
+  send_packet(PacketType::AssignRole, json::serialize(obj));
 }
 
 void AsioClient::send_packet(PacketType type, const std::string &payload) {
@@ -121,49 +159,99 @@ void AsioClient::read_payload(uint32_t body_length) {
       [this](boost::system::error_code ec, std::size_t) {
         if (!ec) {
           try {
-            PacketType type = static_cast<PacketType>(payload_buffer_[0]);
+            uint8_t raw_type = payload_buffer_.front();
+            PacketType type = static_cast<PacketType>(raw_type);
             std::string data_str(
                 reinterpret_cast<const char *>(payload_buffer_.data() + 1),
                 payload_buffer_.size() - 1);
+
             if (type == PacketType::Welcome) {
               assigned_user_id_ = std::stoi(data_str);
+              if (on_welcome_cb_) {
+                on_welcome_cb_(assigned_user_id_);
+              }
             } else if (type == PacketType::AuthError) {
               if (on_auth_error_cb_) {
                 on_auth_error_cb_(data_str);
               }
             } else if (type == PacketType::UserList) {
               auto obj = json::parse(data_str).as_object();
-              std::lock_guard<std::mutex> lock(state_mutex_);
-              for (const auto &[key, val] : obj) {
-                int id = std::stoi(std::string(key));
-                state_.set_user(id, json::value_to<std::string>(val));
+              {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                for (const auto &[key, val] : obj) {
+                  int id = std::stoi(std::string(key));
+                  state_.set_user(id, json::value_to<std::string>(val));
+                }
+              }
+              if (on_user_list_cb_) {
+                on_user_list_cb_();
+              }
+              if (on_history_cb_) {
+                on_history_cb_();
               }
             } else if (type == PacketType::RoomList) {
               auto obj = json::parse(data_str).as_object();
-              std::lock_guard<std::mutex> lock(state_mutex_);
-              state_.clear_rooms();
-              for (const auto &[key, val] : obj) {
-                int id = std::stoi(std::string(key));
-                state_.set_room(id, json::value_to<std::string>(val));
+              {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                state_.clear_rooms();
+                for (const auto &[key, val] : obj) {
+                  int id = std::stoi(std::string(key));
+                  state_.set_room(id, json::value_to<std::string>(val));
+                }
+              }
+              if (on_room_list_cb_) {
+                on_room_list_cb_();
               }
             } else if (type == PacketType::JoinRoom) {
               int room_id = std::stoi(data_str);
-              std::lock_guard<std::mutex> lock(state_mutex_);
-              state_.set_current_room(room_id);
+              {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                state_.set_current_room(room_id);
+              }
+              if (on_room_list_cb_) {
+                on_room_list_cb_();
+              }
             } else if (type == PacketType::RoleList) {
               auto obj = json::parse(data_str).as_object();
-              std::lock_guard<std::mutex> lock(state_mutex_);
-              for (const auto &[key, val] : obj) {
-                int id = std::stoi(std::string(key));
-                std::vector<std::string> role_names;
-                for (const auto &item : val.as_array()) {
-                  role_names.push_back(json::value_to<std::string>(item));
+              {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                for (const auto &[key, val] : obj) {
+                  int id = std::stoi(std::string(key));
+                  std::vector<std::string> role_names;
+                  for (const auto &item : val.as_array()) {
+                    role_names.push_back(json::value_to<std::string>(item));
+                  }
+                  state_.set_user_roles(id, std::move(role_names));
                 }
-                state_.set_user_roles(id, std::move(role_names));
+              }
+              if (on_user_list_cb_) {
+                on_user_list_cb_();
+              }
+              if (on_history_cb_) {
+                on_history_cb_();
+              }
+            } else if (type == PacketType::RoleCatalog) {
+              auto obj = json::parse(data_str).as_object();
+              {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                state_.clear_role_catalog();
+                for (const auto &[key, val] : obj) {
+                  int id = std::stoi(std::string(key));
+                  const auto &r_obj = val.as_object();
+                  std::string name =
+                      json::value_to<std::string>(r_obj.at("name"));
+                  uint32_t perms = static_cast<uint32_t>(
+                      r_obj.at("permissions").as_int64());
+                  state_.add_role_to_catalog(id, name, perms);
+                }
+              }
+              if (on_role_catalog_cb_) {
+                on_role_catalog_cb_();
               }
             } else if (type == PacketType::CommandError) {
-              std::cout << "\r\033[2K[SERVER] " << data_str << "\n> "
-                        << std::flush;
+              if (on_command_error_cb_) {
+                on_command_error_cb_(data_str);
+              }
             } else if (type == PacketType::HistoryBatch) {
               std::vector<Message> batch = Message::deserialize_batch(data_str);
               {
@@ -187,7 +275,6 @@ void AsioClient::read_payload(uint32_t body_length) {
             std::cerr << "\r\033[2K[ERROR] Packet parse error: " << e.what()
                       << "\n";
           }
-
           read_header();
         } else {
           std::cout

@@ -69,7 +69,8 @@ void ClientSession::read_payload(uint32_t body_length) {
       [this, self](boost::system::error_code ec, std::size_t) {
         if (!ec) {
           try {
-            PacketType type = static_cast<PacketType>(payload_buffer_[0]);
+            uint8_t raw_type = payload_buffer_.front();
+            PacketType type = static_cast<PacketType>(raw_type);
             std::string data_str(
                 reinterpret_cast<const char *>(payload_buffer_.data() + 1),
                 payload_buffer_.size() - 1);
@@ -107,6 +108,7 @@ void ClientSession::read_payload(uint32_t body_length) {
                 server_.broadcast_user_list();
                 server_.broadcast_room_list();
                 server_.broadcast_role_list();
+                server_.broadcast_role_catalog();
 
                 std::vector<Message> recent =
                     server_.fetch_initial_history(current_room_id_.load(), 10);
@@ -145,6 +147,76 @@ void ClientSession::read_payload(uint32_t body_length) {
                   server_.fetch_initial_history(current_room_id_.load(), 10);
               deliver(AsioServer::build_packet(
                   PacketType::HistoryBatch, Message::serialize_batch(recent)));
+            } else if (type == PacketType::DeleteRoom) {
+              if (authenticated_user_id_ <= 0 ||
+                  !server_.user_has_permission(authenticated_user_id_,
+                                               Permission::CreateRooms)) {
+                deliver(AsioServer::build_packet(
+                    PacketType::CommandError,
+                    "Permission denied: You cannot delete rooms."));
+                read_header();
+                return;
+              }
+              int room_id = std::stoi(data_str);
+              if (room_id <= 1) {
+                deliver(AsioServer::build_packet(
+                    PacketType::CommandError,
+                    "Cannot delete the default General room."));
+                read_header();
+                return;
+              }
+              server_.delete_room_admin(room_id);
+            } else if (type == PacketType::CreateRole) {
+              if (authenticated_user_id_ <= 0 ||
+                  !server_.user_has_permission(authenticated_user_id_,
+                                               Permission::ManageRoles)) {
+                deliver(AsioServer::build_packet(
+                    PacketType::CommandError,
+                    "Permission denied: You cannot create roles."));
+                read_header();
+                return;
+              }
+              auto obj = json::parse(data_str).as_object();
+              std::string name = json::value_to<std::string>(obj.at("name"));
+              uint32_t perms =
+                  static_cast<uint32_t>(obj.at("permissions").as_int64());
+              server_.create_role_admin(name, perms);
+              server_.broadcast_role_catalog();
+            } else if (type == PacketType::DeleteRole) {
+              if (authenticated_user_id_ <= 0 ||
+                  !server_.user_has_permission(authenticated_user_id_,
+                                               Permission::ManageRoles)) {
+                deliver(AsioServer::build_packet(
+                    PacketType::CommandError,
+                    "Permission denied: You cannot delete roles."));
+                read_header();
+                return;
+              }
+              if (!server_.delete_role_admin(data_str)) {
+                deliver(AsioServer::build_packet(
+                    PacketType::CommandError,
+                    "Cannot delete built-in or unknown role."));
+              }
+            } else if (type == PacketType::AssignRole) {
+              if (authenticated_user_id_ <= 0 ||
+                  !server_.user_has_permission(authenticated_user_id_,
+                                               Permission::ManageRoles)) {
+                deliver(AsioServer::build_packet(
+                    PacketType::CommandError,
+                    "Permission denied: You cannot assign roles."));
+                read_header();
+                return;
+              }
+              auto obj = json::parse(data_str).as_object();
+              int target_id =
+                  static_cast<int>(obj.at("user_id").as_int64());
+              std::string role_name =
+                  json::value_to<std::string>(obj.at("role_name"));
+              if (!server_.assign_role_admin(target_id, role_name)) {
+                deliver(AsioServer::build_packet(
+                    PacketType::CommandError,
+                    "Failed to assign role: Invalid user or role."));
+              }
             } else if (type == PacketType::SingleMessage) {
               if (authenticated_user_id_ <= 0) {
                 read_header();
@@ -298,7 +370,7 @@ Message AsioServer::record_incoming_message(const Message &incoming) {
   std::lock_guard<std::mutex> lock(state_mutex_);
   return state_.add_message(incoming);
 }
-// In server/asio_server.cpp:
+
 int AsioServer::create_room_admin(const std::string &name) {
   int id = -1;
   {
@@ -350,6 +422,7 @@ std::unordered_map<int, std::string> AsioServer::get_rooms_snapshot() {
   std::lock_guard<std::mutex> lock(state_mutex_);
   return state_.get_rooms();
 }
+
 void AsioServer::broadcast_role_list() {
   json::object obj;
   {
@@ -370,6 +443,40 @@ void AsioServer::broadcast_role_list() {
   for (const auto &session : sessions_) {
     session->deliver(packet);
   }
+}
+
+void AsioServer::broadcast_role_catalog() {
+  json::object obj;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    for (const auto &[id, role] : state_.get_roles()) {
+      json::object r_obj;
+      r_obj["name"] = role.name;
+      r_obj["permissions"] = role.permissions;
+      obj[std::to_string(id)] = std::move(r_obj);
+    }
+  }
+
+  std::vector<uint8_t> packet =
+      build_packet(PacketType::RoleCatalog, json::serialize(obj));
+
+  std::lock_guard<std::mutex> lock(sessions_mutex_);
+  for (const auto &session : sessions_) {
+    session->deliver(packet);
+  }
+}
+
+bool AsioServer::delete_role_admin(const std::string &role_name) {
+  bool ok = false;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    ok = state_.delete_role(role_name);
+  }
+  if (ok) {
+    broadcast_role_catalog();
+    broadcast_role_list();
+  }
+  return ok;
 }
 
 bool AsioServer::room_exists(const std::string &room_name) {

@@ -22,7 +22,12 @@ enum class PacketType : uint8_t {
   JoinRoom = 8,
   RoomList = 9,
   RoleList = 10,
-  CommandError = 11
+  CommandError = 11,
+  DeleteRoom = 12,
+  CreateRole = 13,
+  DeleteRole = 14,
+  AssignRole = 15,
+  RoleCatalog = 16
 };
 
 class AsioServer;
@@ -66,8 +71,9 @@ public:
   bool room_exists(const std::string &room_name);
   int create_role_admin(const std::string &name, uint32_t permissions);
   bool assign_role_admin(int user_id, const std::string &role_name);
+  void broadcast_role_catalog();
+  bool delete_role_admin(const std::string &role_name);
   std::unordered_map<int, Role> get_roles_snapshot();
-
   int create_room_admin(const std::string &name);
   void rename_room_admin(int room_id, const std::string &new_name);
   void delete_room_admin(int room_id);

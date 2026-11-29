@@ -4,16 +4,21 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+struct ClientRole {
+  int id;
+  std::string name;
+  uint32_t permissions;
+};
+
 class ClientInstance {
 public:
-  // this will be done better so it only draws the first maybe 10 - 20 prior
-  // messages and would keep building back if you scrolled upwards.
   void draw_messages() const {
     for (const auto &[id, msg] : client_message_history) {
       std::string user_name = "Unknown User";
@@ -65,7 +70,12 @@ public:
     return client_rooms;
   }
 
+  const std::map<int, Message> &get_history() const {
+    return client_message_history;
+  }
+
   void set_current_room(int room_id) { current_room_id_ = room_id; }
+  int get_current_room_id() const { return current_room_id_; }
 
   std::string get_current_room_name() const {
     auto it = client_rooms.find(current_room_id_);
@@ -74,7 +84,16 @@ public:
     }
     return "General";
   }
+
   void clear_rooms() { client_rooms.clear(); }
+
+  void clear_role_catalog() { server_roles_.clear(); }
+  void add_role_to_catalog(int id, const std::string &name, uint32_t perms) {
+    server_roles_.push_back(ClientRole{id, name, perms});
+  }
+  const std::vector<ClientRole> &get_role_catalog() const {
+    return server_roles_;
+  }
 
   void update_users(const std::unordered_map<int, std::string> &updated_users) {
     client_users = updated_users;
@@ -91,13 +110,12 @@ public:
     }
     return "Unknown User";
   }
-  // this will be reworked when we add picture support and other things.
-  // currently this is the best we can do.
 
 private:
   std::map<int, Message> client_message_history;
   std::unordered_map<int, std::string> client_users = {};
   std::unordered_map<int, std::string> client_rooms = {};
   std::unordered_map<int, std::vector<std::string>> client_user_roles_ = {};
+  std::vector<ClientRole> server_roles_;
   int current_room_id_ = 1;
 };

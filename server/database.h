@@ -33,6 +33,7 @@ public:
                 int &last_message_id);
 
   int insert_role(const std::string &name, uint32_t permissions);
+  void delete_role(int role_id);
   int insert_user(const std::string &username, const std::string &password_hash,
                   int default_role_id);
   void insert_user_role(int user_id, int role_id);

@@ -21,7 +21,12 @@ enum class PacketType : uint8_t {
   JoinRoom = 8,
   RoomList = 9,
   RoleList = 10,
-  CommandError = 11
+  CommandError = 11,
+  DeleteRoom = 12,
+  CreateRole = 13,
+  DeleteRole = 14,
+  AssignRole = 15,
+  RoleCatalog = 16
 };
 
 class AsioClient {
@@ -29,6 +34,10 @@ public:
   using MessageCallback = std::function<void(const Message &)>;
   using HistoryCallback = std::function<void()>;
   using AuthErrorCallback = std::function<void(const std::string &)>;
+  using WelcomeCallback = std::function<void(int user_id)>;
+  using RoomListCallback = std::function<void()>;
+  using VoidCallback = std::function<void()>;
+  using ErrorCallback = std::function<void(const std::string &)>;
 
   AsioClient(boost::asio::io_context &io, ClientInstance &state,
              std::mutex &state_mutex);
@@ -39,12 +48,27 @@ public:
 
   void send_message(const std::string &text);
   void join_room(const std::string &room_name);
+  void delete_room(int room_id);
+  void create_role(const std::string &role_name, uint32_t permissions);
+  void delete_role(const std::string &role_name);
+  void assign_role(int target_user_id, const std::string &role_name);
   void close();
 
   void set_on_message(MessageCallback cb) { on_message_cb_ = std::move(cb); }
   void set_on_history(HistoryCallback cb) { on_history_cb_ = std::move(cb); }
   void set_on_auth_error(AuthErrorCallback cb) {
     on_auth_error_cb_ = std::move(cb);
+  }
+  void set_on_welcome(WelcomeCallback cb) { on_welcome_cb_ = std::move(cb); }
+  void set_on_room_list(RoomListCallback cb) {
+    on_room_list_cb_ = std::move(cb);
+  }
+  void set_on_user_list(VoidCallback cb) { on_user_list_cb_ = std::move(cb); }
+  void set_on_role_catalog(VoidCallback cb) {
+    on_role_catalog_cb_ = std::move(cb);
+  }
+  void set_on_command_error(ErrorCallback cb) {
+    on_command_error_cb_ = std::move(cb);
   }
 
 private:
@@ -66,4 +90,9 @@ private:
   MessageCallback on_message_cb_;
   HistoryCallback on_history_cb_;
   AuthErrorCallback on_auth_error_cb_;
+  WelcomeCallback on_welcome_cb_;
+  RoomListCallback on_room_list_cb_;
+  VoidCallback on_user_list_cb_;
+  VoidCallback on_role_catalog_cb_;
+  ErrorCallback on_command_error_cb_;
 };

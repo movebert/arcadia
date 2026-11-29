@@ -1,0 +1,66 @@
+import { Button, VerticalBox, HorizontalBox, LineEdit } from "std-widgets.slint";
+
+export component ConnectScreen inherits Rectangle {
+    in property <string> error-message: "";
+    callback connect(string, int);
+
+    background: #1e1f22;
+
+    VerticalBox {
+        alignment: center;
+        padding: 16px;
+
+        HorizontalBox {
+            alignment: center;
+
+            Rectangle {
+                width: Math.min(380px, root.width - 32px);
+                background: #313338;
+                border-radius: 8px;
+
+                VerticalBox {
+                    padding: 24px;
+                    spacing: 12px;
+
+                    Text {
+                        text: "Connect to an Arcadia Server:";
+                        color: #f2f3f5;
+                        font-size: 20px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+
+                    host-input := LineEdit {
+                        text: "127.0.0.1";
+                        placeholder-text: "Server IP or Hostname";
+                    }
+
+                    port-input := LineEdit {
+                        text: "8080";
+                        placeholder-text: "Port";
+                        input-type: number;
+                        accepted => {
+                            root.connect(host-input.text, port-input.text.to-float());
+                        }
+                    }
+
+                    if (root.error-message != ""): Text {
+                        text: root.error-message;
+                        color: #fa777c;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    Button {
+                        text: "Connect";
+                        primary: true;
+                        clicked => {
+                            root.connect(host-input.text, port-input.text.to-float());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
