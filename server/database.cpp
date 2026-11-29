@@ -177,9 +177,10 @@ void Database::load_messages(
 }
 
 int Database::insert_role(const std::string &name, uint32_t permissions) {
-  const char *sql = "INSERT INTO roles (name, permissions) VALUES (?, ?) "
-                    "ON CONFLICT(name) DO UPDATE SET name = excluded.name "
-                    "RETURNING role_id;";
+  const char *sql =
+      "INSERT INTO roles (name, permissions) VALUES (?, ?) "
+      "ON CONFLICT(name) DO UPDATE SET permissions = excluded.permissions "
+      "RETURNING role_id;";
   sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
     throw std::runtime_error(sqlite3_errmsg(db_));
@@ -192,6 +193,21 @@ int Database::insert_role(const std::string &name, uint32_t permissions) {
   }
   sqlite3_finalize(stmt);
   return role_id;
+}
+
+void Database::delete_role(int role_id) {
+  const char *sql = "DELETE FROM roles WHERE role_id = ?;";
+  sqlite3_stmt *stmt = nullptr;
+  if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+    throw std::runtime_error(sqlite3_errmsg(db_));
+  }
+  sqlite3_bind_int(stmt, 1, role_id);
+  if (sqlite3_step(stmt) != SQLITE_DONE) {
+    std::string err = sqlite3_errmsg(db_);
+    sqlite3_finalize(stmt);
+    throw std::runtime_error("Failed to delete role: " + err);
+  }
+  sqlite3_finalize(stmt);
 }
 
 int Database::insert_user(const std::string &username,
@@ -225,7 +241,11 @@ void Database::insert_user_role(int user_id, int role_id) {
   }
   sqlite3_bind_int(stmt, 1, user_id);
   sqlite3_bind_int(stmt, 2, role_id);
-  sqlite3_step(stmt);
+  if (sqlite3_step(stmt) != SQLITE_DONE) {
+    std::string err = sqlite3_errmsg(db_);
+    sqlite3_finalize(stmt);
+    throw std::runtime_error("Failed to insert user role: " + err);
+  }
   sqlite3_finalize(stmt);
 }
 
@@ -237,7 +257,11 @@ void Database::delete_user_role(int user_id, int role_id) {
   }
   sqlite3_bind_int(stmt, 1, user_id);
   sqlite3_bind_int(stmt, 2, role_id);
-  sqlite3_step(stmt);
+  if (sqlite3_step(stmt) != SQLITE_DONE) {
+    std::string err = sqlite3_errmsg(db_);
+    sqlite3_finalize(stmt);
+    throw std::runtime_error("Failed to delete user role: " + err);
+  }
   sqlite3_finalize(stmt);
 }
 
@@ -266,7 +290,11 @@ void Database::update_room_name(int room_id, const std::string &new_name) {
   }
   sqlite3_bind_text(stmt, 1, new_name.c_str(), -1, SQLITE_TRANSIENT);
   sqlite3_bind_int(stmt, 2, room_id);
-  sqlite3_step(stmt);
+  if (sqlite3_step(stmt) != SQLITE_DONE) {
+    std::string err = sqlite3_errmsg(db_);
+    sqlite3_finalize(stmt);
+    throw std::runtime_error("Failed to update room name: " + err);
+  }
   sqlite3_finalize(stmt);
 }
 
@@ -277,7 +305,11 @@ void Database::delete_room(int room_id) {
     throw std::runtime_error(sqlite3_errmsg(db_));
   }
   sqlite3_bind_int(stmt, 1, room_id);
-  sqlite3_step(stmt);
+  if (sqlite3_step(stmt) != SQLITE_DONE) {
+    std::string err = sqlite3_errmsg(db_);
+    sqlite3_finalize(stmt);
+    throw std::runtime_error("Failed to delete room: " + err);
+  }
   sqlite3_finalize(stmt);
 }
 

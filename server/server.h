@@ -49,7 +49,7 @@ public:
     }
   }
 
-  // no need for this since PostgreSQL handles this, but keeping it here for
+  // no need for this since sqlite handles this, but keeping it here for
   // later.
 
   // ServerInstance(std::string s_ip, int s_port, int s_message_id,
@@ -225,6 +225,25 @@ public:
     u_it->second.addRole(r_it->second);
     return true;
   }
+
+  bool delete_role(const std::string &role_name) {
+    if (role_name == "Member" || role_name == "Admin") {
+      return false;
+    }
+    auto it = role_to_id_.find(role_name);
+    if (it == role_to_id_.end()) {
+      return false;
+    }
+    int role_id = it->second;
+    for (auto &[u_id, user] : users) {
+      user.removeRole(role_id);
+    }
+    roles.erase(role_id);
+    role_to_id_.erase(it);
+    db_.delete_role(role_id);
+    return true;
+  }
+
 
   bool user_has_permission(int user_id, Permission perm) const {
     auto u_it = users.find(user_id);

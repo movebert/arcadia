@@ -1,0 +1,76 @@
+import "fonts/LiberationSans-Regular.ttf";
+import "fonts/LiberationSans-Bold.ttf";
+
+import { ConnectScreen } from "connect-screen.slint";
+import { LoginScreen } from "login-screen.slint";
+import { ChatScreen, ChatMessage, ChannelInfo, UserInfo, RoleInfo } from "chat-screen.slint";
+
+export { ChatMessage, ChannelInfo, UserInfo, RoleInfo }
+
+export enum Screen {
+    connect-server,
+    login,
+    chat,
+}
+
+export component AppWindow inherits Window {
+    title: "Arcadia";
+    default-font-family: "Liberation Sans";
+    preferred-width: 1040px;
+    preferred-height: 660px;
+    min-width: 640px;
+    min-height: 440px;
+    background: #313338;
+
+    in-out property <Screen> active-screen: Screen.connect-server;
+    in-out property <string> status-error: "";
+
+    in-out property <[ChannelInfo]> channels: [];
+    in-out property <[ChatMessage]> messages: [];
+    in-out property <[UserInfo]> users: [];
+    in-out property <[RoleInfo]> roles: [];
+    in-out property <int> active-channel-id: 1;
+    in-out property <string> active-channel-name: "General";
+    in-out property <string> command-error: "";
+
+    callback connect-to-server(string, int);
+    callback login(string, string, bool);
+    callback send-message(string);
+    callback select-channel(int);
+    callback create-channel(string);
+    callback delete-channel(int);
+    callback create-role(string, int);
+    callback delete-role(string);
+    callback assign-role(int, string);
+
+    if (root.active-screen == Screen.connect-server): ConnectScreen {
+        error-message: root.status-error;
+        connect(host, port) => { root.connect-to-server(host, port); }
+    }
+
+    if (root.active-screen == Screen.login): LoginScreen {
+        error-message: root.status-error;
+        submit-auth(user, pass, is-reg) => { root.login(user, pass, is-reg); }
+        back-to-connect => {
+            root.status-error = "";
+            root.active-screen = Screen.connect-server;
+        }
+    }
+
+    if (root.active-screen == Screen.chat): ChatScreen {
+        channels: root.channels;
+        messages: root.messages;
+        users: root.users;
+        roles: root.roles;
+        active-channel-id <=> root.active-channel-id;
+        active-channel-name <=> root.active-channel-name;
+        command-error <=> root.command-error;
+        send-message(text) => { root.send-message(text); }
+        select-channel(id) => { root.select-channel(id); }
+        create-channel(name) => { root.create-channel(name); }
+        delete-channel(id) => { root.delete-channel(id); }
+        create-role(name, perms) => { root.create-role(name, perms); }
+        delete-role(name) => { root.delete-role(name); }
+        assign-role(uid, rname) => { root.assign-role(uid, rname); }
+    }
+}

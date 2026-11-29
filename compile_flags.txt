@@ -3,8 +3,9 @@
 -Wextra
 -Ideps/include
 -Ideps/libsodium/src/libsodium/include
+-Ibuild
 -Ibuild/generated
 -Iserver
 -Iclient
 -Ishared
-
+-Iui

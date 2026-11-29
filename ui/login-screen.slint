@@ -1,0 +1,81 @@
+import { Button, VerticalBox, HorizontalBox, LineEdit } from "std-widgets.slint";
+
+export component LoginScreen inherits Rectangle {
+    in property <string> error-message: "";
+    in-out property <bool> is-register: false;
+
+    callback submit-auth(string, string, bool); // username, password, is-register
+    callback back-to-connect();
+
+    background: #1e1f22;
+
+    VerticalBox {
+        alignment: center;
+        padding: 16px;
+
+        HorizontalBox {
+            alignment: center;
+
+            Rectangle {
+                width: Math.min(380px, root.width - 32px);
+                background: #313338;
+                border-radius: 8px;
+
+                VerticalBox {
+                    padding: 24px;
+                    spacing: 12px;
+
+                    Text {
+                        text: root.is-register ? "Create an Account" : "Log In to Arcadia";
+                        color: #f2f3f5;
+                        font-size: 20px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+
+                    user-input := LineEdit {
+                        placeholder-text: "Username";
+                    }
+
+                    pass-input := LineEdit {
+                        placeholder-text: "Password";
+                        input-type: password;
+                        accepted => {
+                            root.submit-auth(user-input.text, pass-input.text, root.is-register);
+                        }
+                    }
+
+                    if (root.error-message != ""): Text {
+                        text: root.error-message;
+                        color: #fa777c;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    Button {
+                        text: root.is-register ? "Register" : "Log In";
+                        primary: true;
+                        clicked => {
+                            root.submit-auth(user-input.text, pass-input.text, root.is-register);
+                        }
+                    }
+
+                    Button {
+                        text: root.is-register ? "Already have an account? Log In" : "Need an account? Register";
+                        clicked => {
+                            root.is-register = !root.is-register;
+                        }
+                    }
+
+                    Button {
+                        text: "Change Server";
+                        clicked => {
+                            root.back-to-connect();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
