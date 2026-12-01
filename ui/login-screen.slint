@@ -1,8 +1,10 @@
 import { Button, VerticalBox, HorizontalBox, LineEdit } from "std-widgets.slint";
 
 export component LoginScreen inherits Rectangle {
+    in property <string> server-name: "Arcadia";
     in property <string> error-message: "";
     in-out property <bool> is-register: false;
+
 
     callback submit-auth(string, string, bool); // username, password, is-register
     callback back-to-connect();
@@ -26,8 +28,9 @@ export component LoginScreen inherits Rectangle {
                     spacing: 12px;
 
                     Text {
-                        text: root.is-register ? "Create an Account" : "Log In to Arcadia";
+                        text: root.is-register ? "Create an Account" : "Log In to " + root.server-name;
                         color: #f2f3f5;
+
                         font-size: 20px;
                         font-weight: 700;
                         horizontal-alignment: center;

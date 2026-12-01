@@ -1,0 +1,2 @@
+# Hashes of file build rules.
+7021cfbac6f4f406752d137ee4659432 app-window.h

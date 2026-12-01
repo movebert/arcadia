@@ -15,6 +15,7 @@ struct ClientRole {
   int id;
   std::string name;
   uint32_t permissions;
+  std::string color = "#ffffff";
 };
 
 class ClientInstance {
@@ -88,11 +89,27 @@ public:
   void clear_rooms() { client_rooms.clear(); }
 
   void clear_role_catalog() { server_roles_.clear(); }
-  void add_role_to_catalog(int id, const std::string &name, uint32_t perms) {
-    server_roles_.push_back(ClientRole{id, name, perms});
+
+  void add_role_to_catalog(int id, const std::string &name, uint32_t perms,
+                          const std::string &color = "#ffffff") {
+    server_roles_.push_back(ClientRole{id, name, perms, color});
   }
+
   const std::vector<ClientRole> &get_role_catalog() const {
     return server_roles_;
+  }
+
+  std::string get_user_color(int user_id) const {
+    auto it = client_user_roles_.find(user_id);
+    if (it != client_user_roles_.end() && !it->second.empty()) {
+      const std::string &top_role = it->second.back();
+      for (const auto &r : server_roles_) {
+        if (r.name == top_role) {
+          return r.color;
+        }
+      }
+    }
+    return "#ffffff";
   }
 
   void update_users(const std::unordered_map<int, std::string> &updated_users) {

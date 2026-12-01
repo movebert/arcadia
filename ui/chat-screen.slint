@@ -4,6 +4,7 @@ export struct ChatMessage {
     sender: string,
     text: string,
     timestamp: string,
+    name-color: color,
 }
 
 export struct ChannelInfo {
@@ -17,15 +18,18 @@ export struct UserInfo {
     id: int,
     name: string,
     badge: string,
+    name-color: color,
 }
 
 export struct RoleInfo {
     id: int,
     name: string,
     permissions: int,
+    name-color: color,
 }
 
 export component ChatScreen inherits Rectangle {
+    in property <string> server-name: "Arcadia";
     in property <[ChannelInfo]> channels: [];
     in property <[ChatMessage]> messages: [];
     in property <[UserInfo]> users: [];
@@ -37,14 +41,16 @@ export component ChatScreen inherits Rectangle {
     in-out property <bool> show-role-modal: false;
     in-out property <int> selected-user-id: -1;
     in-out property <string> selected-user-name: "";
+    in-out property <string> selected-role-color: "#ffffff";
 
     callback send-message(string);
     callback select-channel(int);
     callback create-channel(string);
     callback delete-channel(int);
-    callback create-role(string, int);
+    callback create-role(string, int, string);
     callback delete-role(string);
     callback assign-role(int, string);
+
 
     HorizontalLayout {
         width: 100%;
@@ -63,10 +69,11 @@ export component ChatScreen inherits Rectangle {
                 spacing: 8px;
 
                 Text {
-                    text: "ARCADIA";
+                    text: root.server-name;
                     color: #f2f3f5;
                     font-size: 16px;
                     font-weight: 700;
+                    overflow: elide;
                 }
 
                 Rectangle { height: 1px; background: #3f4147; }
@@ -208,7 +215,7 @@ export component ChatScreen inherits Rectangle {
                         spacing: 2px;
                         HorizontalLayout {
                             spacing: 8px;
-                            Text { text: msg.sender; color: #f2f3f5; font-weight: 700; font-size: 14px; }
+                            Text { text: msg.sender; color: msg.name-color; font-weight: 700; font-size: 14px; }
                             Text { text: msg.timestamp; color: #949ba4; font-size: 11px; vertical-alignment: bottom; }
                         }
                         Text { text: msg.text; color: #dbdee1; font-size: 14px; wrap: word-wrap; }
@@ -288,13 +295,12 @@ export component ChatScreen inherits Rectangle {
                                     root.show-role-modal = true;
                                 }
                             }
-
                             HorizontalLayout {
                                 padding-left: 8px;
                                 padding-right: 8px;
                                 Text {
                                     text: u.badge + u.name;
-                                    color: #dbdee1;
+                                    color: u.name-color;
                                     font-size: 13px;
                                     vertical-alignment: center;
                                     overflow: elide;
@@ -306,7 +312,6 @@ export component ChatScreen inherits Rectangle {
             }
         }
     }
-
     // 4. MODAL OVERLAY: Create, Delete & Assign Roles
     if (root.show-role-modal): Rectangle {
         width: 100%;
@@ -317,7 +322,7 @@ export component ChatScreen inherits Rectangle {
 
         Rectangle {
             width: Math.min(440px, root.width - 40px);
-            height: Math.min(480px, root.height - 40px);
+            height: Math.min(510px, root.height - 40px);
             background: #313338;
             border-radius: 8px;
 
@@ -357,7 +362,8 @@ export component ChatScreen inherits Rectangle {
                                     role-name-input.text,
                                     (perm-send.checked ? 1 : 0) +
                                     (perm-rooms.checked ? 6 : 0) +
-                                    (perm-roles.checked ? 32 : 0)
+                                    (perm-roles.checked ? 32 : 0),
+                                    root.selected-role-color
                                 );
                                 role-name-input.text = "";
                             }
@@ -370,6 +376,28 @@ export component ChatScreen inherits Rectangle {
                     perm-send := CheckBox { text: "Send"; checked: true; }
                     perm-rooms := CheckBox { text: "Rooms"; }
                     perm-roles := CheckBox { text: "Manage Roles"; }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text { text: "Color:"; color: #949ba4; font-size: 12px; vertical-alignment: center; }
+                    for swatch in [
+                        { hex: "#dbdee1", col: #dbdee1 },
+                        { hex: "#5865f2", col: #5865f2 },
+                        { hex: "#23a55a", col: #23a55a },
+                        { hex: "#f0b232", col: #f0b232 },
+                        { hex: "#da373c", col: #da373c },
+                        { hex: "#eb459e", col: #eb459e },
+                    ]: Rectangle {
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 11px;
+                        background: swatch.col;
+                        border-width: root.selected-role-color == swatch.hex ? 2px : 0px;
+                        border-color: #ffffff;
+                        TouchArea { clicked => { root.selected-role-color = swatch.hex; } }
+                    }
                 }
 
                 Rectangle { height: 1px; background: #3f4147; }
@@ -403,7 +431,7 @@ export component ChatScreen inherits Rectangle {
 
                                 Text {
                                     text: r.name + " (perms: " + r.permissions + ")";
-                                    color: #f2f3f5;
+                                    color: r.name-color;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
                                 }

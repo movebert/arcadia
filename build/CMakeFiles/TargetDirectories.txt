@@ -1,0 +1,4 @@
+/home/j/Documents/arcadia/build/CMakeFiles/server_app.dir
+/home/j/Documents/arcadia/build/CMakeFiles/client_app.dir
+/home/j/Documents/arcadia/build/CMakeFiles/edit_cache.dir
+/home/j/Documents/arcadia/build/CMakeFiles/rebuild_cache.dir

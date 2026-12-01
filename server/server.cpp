@@ -39,23 +39,36 @@ int main() {
     state.setIp(server_ip);
     state.setPort(port);
 
+    if (state.getServerName().empty()) {
+      std::string input_name;
+      std::cout << "Enter Server Name (default Arcadia): ";
+      std::getline(std::cin, input_name);
+      if (input_name.empty()) {
+        input_name = "Arcadia";
+      }
+      state.setServerName(input_name);
+    }
+
     if (state.get_recent_messages(1, 1).empty()) {
-      state.add_message(Message(
-          0, 0, 1,
-          " Welcome to Arcadia Chat! | Use /commands to find commands, "
-          "/refresh to redraw messages, /users to show users, /rooms to show "
-          "rooms, /join <room> to switch rooms, and /quit to quit.",
-          std::chrono::floor<std::chrono::milliseconds>(
-              std::chrono::system_clock::now())));
+      state.add_message(
+          Message(0, 0, 1,
+                  " Welcome to " + state.getServerName() +
+                      " Chat! | Use /commands to find commands, "
+                      "/refresh to redraw messages, /users to show users, "
+                      "/rooms to show "
+                      "rooms, /join <room> to switch rooms, and /quit to quit.",
+                  std::chrono::floor<std::chrono::milliseconds>(
+                      std::chrono::system_clock::now())));
     }
 
     boost::asio::io_context io;
     AsioServer server(io, server_ip, port, state);
-
-    std::cout << "[INFO] Arcadia Server listening on " << server_ip << ":"
-              << port << "...\n";
-    std::cout << "Admin commands: /rooms, /createroom <name>, "
-                 "/renameroom <id> <new_name>, /deleteroom <id>, /quit\n";
+    std::cout << "[INFO] " << state.getServerName() << " Server listening on "
+              << server_ip << ":" << port << "...\n";
+    std::cout
+        << "Admin commands: /servername <name>, /rooms, /createroom <name>, "
+           "/renameroom <id> <new_name>, /deleteroom <id>, /roles, "
+           "/createrole <name> <perms>, /assignrole <id> <role>, /quit\n";
 
     std::thread io_thread([&io]() { io.run(); });
 
@@ -77,6 +90,14 @@ int main() {
                     << " (mask: " << role.permissions << ")\n";
         }
         std::cout << "--------------------\n";
+      } else if (line.rfind("/servername ", 0) == 0) {
+        std::string new_name = line.substr(12);
+        if (!new_name.empty()) {
+          server.set_server_name_admin(new_name);
+          std::cout << "[ADMIN] Server renamed to '" << new_name << "'\n";
+        } else {
+          std::cout << "Usage: /servername <new_name>\n";
+        }
       } else if (line.rfind("/createrole ", 0) == 0) {
         std::istringstream iss(line.substr(12));
         std::string r_name, perms;

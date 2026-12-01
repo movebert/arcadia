@@ -26,7 +26,8 @@ enum class PacketType : uint8_t {
   CreateRole = 13,
   DeleteRole = 14,
   AssignRole = 15,
-  RoleCatalog = 16
+  RoleCatalog = 16,
+  ServerInfo = 17
 };
 
 class AsioClient {
@@ -42,14 +43,14 @@ public:
   AsioClient(boost::asio::io_context &io, ClientInstance &state,
              std::mutex &state_mutex);
 
-  void connect(const std::string &host, uint16_t port,
-               const std::string &username, const std::string &password,
-               bool is_register);
+  void connect_to_server(const std::string &host, uint16_t port);
+  void authenticate(const std::string &username, const std::string &password,
+                    bool is_register);
 
   void send_message(const std::string &text);
   void join_room(const std::string &room_name);
   void delete_room(int room_id);
-  void create_role(const std::string &role_name, uint32_t permissions);
+  void create_role(const std::string &role_name, uint32_t permissions,  const std::string &color = "#ffffff");
   void delete_role(const std::string &role_name);
   void assign_role(int target_user_id, const std::string &role_name);
   void close();
@@ -71,11 +72,18 @@ public:
     on_command_error_cb_ = std::move(cb);
   }
 
+  const std::string &get_server_name() const { return server_name_; }
+  void set_on_server_info(std::function<void(const std::string &)> cb) {
+    on_server_info_cb_ = std::move(cb);
+  }
+
 private:
   void send_packet(PacketType type, const std::string &payload);
   void read_header();
   void read_payload(uint32_t body_length);
   void do_write();
+
+  std::string server_name_ = "Arcadia";
 
   boost::asio::io_context &io_;
   boost::asio::ip::tcp::socket socket_;
@@ -95,4 +103,5 @@ private:
   VoidCallback on_user_list_cb_;
   VoidCallback on_role_catalog_cb_;
   ErrorCallback on_command_error_cb_;
+  std::function<void(const std::string &)> on_server_info_cb_;
 };

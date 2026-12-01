@@ -11,27 +11,20 @@ AsioClient::AsioClient(boost::asio::io_context &io, ClientInstance &state,
                        std::mutex &state_mutex)
     : io_(io), socket_(io), state_(state), state_mutex_(state_mutex) {}
 
-void AsioClient::connect(const std::string &host, uint16_t port,
-                         const std::string &username,
-                         const std::string &password, bool is_register) {
+void AsioClient::connect_to_server(const std::string &host, uint16_t port) {
+  if (socket_.is_open()) {
+    boost::system::error_code ec;
+    ec = socket_.close(ec);
+  }
+  server_name_ = "Arcadia";
+
   tcp::resolver resolver(io_);
   auto endpoints = resolver.resolve(host, std::to_string(port));
 
   boost::asio::async_connect(
       socket_, endpoints,
-      [this, username, password, is_register](boost::system::error_code ec,
-                                              const tcp::endpoint &) {
+      [this](boost::system::error_code ec, const tcp::endpoint &) {
         if (!ec) {
-          json::object auth_obj;
-          auth_obj["username"] = username;
-          auth_obj["password"] = password;
-
-          PacketType type = PacketType::Login;
-          if (is_register) {
-            type = PacketType::Register;
-          }
-
-          send_packet(type, json::serialize(auth_obj));
           read_header();
         } else {
           std::cerr << "\r\033[2K[ERROR] Could not connect to server: "
@@ -41,6 +34,22 @@ void AsioClient::connect(const std::string &host, uint16_t port,
           }
         }
       });
+}
+
+void AsioClient::authenticate(const std::string &username,
+                              const std::string &password, bool is_register) {
+  json::object auth_obj;
+  auth_obj["username"] = username;
+  auth_obj["password"] = password;
+
+  PacketType type;
+    if (is_register) {
+        type = PacketType::Register;
+    } else {
+        type = PacketType::Login;
+    }
+
+  send_packet(type, json::serialize(auth_obj));
 }
 
 void AsioClient::send_message(const std::string &text) {
@@ -69,13 +78,15 @@ void AsioClient::delete_room(int room_id) {
 }
 
 void AsioClient::create_role(const std::string &role_name,
-                             uint32_t permissions) {
+                             uint32_t permissions,
+                             const std::string &color) {
   if (assigned_user_id_ <= 0 || role_name.empty()) {
     return;
   }
   json::object obj;
   obj["name"] = role_name;
   obj["permissions"] = permissions;
+  obj["color"] = color;
   send_packet(PacketType::CreateRole, json::serialize(obj));
 }
 
@@ -164,11 +175,21 @@ void AsioClient::read_payload(uint32_t body_length) {
             std::string data_str(
                 reinterpret_cast<const char *>(payload_buffer_.data() + 1),
                 payload_buffer_.size() - 1);
-
             if (type == PacketType::Welcome) {
-              assigned_user_id_ = std::stoi(data_str);
+              auto obj = json::parse(data_str).as_object();
+              assigned_user_id_ =
+                  static_cast<int>(obj.at("user_id").as_int64());
+              if (obj.contains("server_name")) {
+                server_name_ =
+                    json::value_to<std::string>(obj.at("server_name"));
+              }
               if (on_welcome_cb_) {
                 on_welcome_cb_(assigned_user_id_);
+              }
+            } else if (type == PacketType::ServerInfo) {
+              server_name_ = data_str;
+              if (on_server_info_cb_) {
+                on_server_info_cb_(server_name_);
               }
             } else if (type == PacketType::AuthError) {
               if (on_auth_error_cb_) {
@@ -240,13 +261,23 @@ void AsioClient::read_payload(uint32_t body_length) {
                   const auto &r_obj = val.as_object();
                   std::string name =
                       json::value_to<std::string>(r_obj.at("name"));
-                  uint32_t perms = static_cast<uint32_t>(
-                      r_obj.at("permissions").as_int64());
-                  state_.add_role_to_catalog(id, name, perms);
+                  uint32_t perms =
+                      static_cast<uint32_t>(r_obj.at("permissions").as_int64());
+                  std::string color =
+                      r_obj.contains("color")
+                          ? json::value_to<std::string>(r_obj.at("color"))
+                          : "#ffffff";
+                  state_.add_role_to_catalog(id, name, perms, color);
                 }
               }
               if (on_role_catalog_cb_) {
                 on_role_catalog_cb_();
+              }
+              if (on_user_list_cb_) {
+                on_user_list_cb_();
+              }
+              if (on_history_cb_) {
+                on_history_cb_();
               }
             } else if (type == PacketType::CommandError) {
               if (on_command_error_cb_) {

@@ -1,0 +1,1 @@
+/home/j/Documents/arcadia/build/app-window.h: /home/j/Documents/arcadia/ui/app-window.slint /home/j/Documents/arcadia/ui/chat-screen.slint /home/j/Documents/arcadia/ui/connect-screen.slint /home/j/Documents/arcadia/ui/login-screen.slint

@@ -1,6 +1,6 @@
+#include "client.h"
 #include "app-window.h"
 #include "asio_client.h"
-#include "client.h"
 #include "date/date.h"
 #include "shared_asio.h"
 #ifdef _WIN32
@@ -21,6 +21,18 @@ std::string format_timestamp(const std::chrono::system_clock::time_point &tp) {
   auto clean_ts = date::floor<std::chrono::seconds>(tp);
   return date::format("%Y-%m-%d %T", clean_ts);
 }
+
+slint::Color parse_hex_color(const std::string &hex) {
+  if (hex.size() == 7 && hex[0] == '#') {
+    uint32_t rgb = static_cast<uint32_t>(std::stoul(hex.substr(1), nullptr, 16));
+    uint8_t r = (rgb >> 16) & 0xFF;
+    uint8_t g = (rgb >> 8) & 0xFF;
+    uint8_t b = rgb & 0xFF;
+    return slint::Color::from_rgb_uint8(r, g, b);
+  }
+  return slint::Color::from_rgb_uint8(242, 243, 245);
+}
+
 } // namespace
 
 int main() {
@@ -63,10 +75,11 @@ int main() {
         for (const auto &[id, msg] : client_state.get_history()) {
           std::string sender = client_state.get_user_badge(msg.user_id) +
                                client_state.get_username(msg.user_id);
+          slint::Color name_col =
+              parse_hex_color(client_state.get_user_color(msg.user_id));
           ui_msgs.push_back(ChatMessage{
-              slint::SharedString(sender),
-              slint::SharedString(msg.message),
-              slint::SharedString(format_timestamp(msg.timestamp))});
+              slint::SharedString(sender), slint::SharedString(msg.message),
+              slint::SharedString(format_timestamp(msg.timestamp)), name_col});
         }
       }
       slint::invoke_from_event_loop(
@@ -75,22 +88,30 @@ int main() {
           });
     };
 
-    // --- Network -> UI Callbacks ---
 
-    client.set_on_welcome([&ui](int /*user_id*/) {
-      slint::invoke_from_event_loop([&ui]() {
+    // --- Network -> UI Callbacks ---
+    client.set_on_welcome([&ui, &client](int /*my_id*/) {
+      std::string s_name = client.get_server_name();
+      slint::invoke_from_event_loop([&ui, s_name]() {
+        ui->set_server_name(slint::SharedString(s_name));
         ui->set_status_error("");
         ui->set_active_screen(Screen::Chat);
       });
     });
 
-    client.set_on_auth_error([&ui, &client](const std::string &reason) {
-      client.close();
+    client.set_on_server_info([&ui](const std::string &new_name) {
+      slint::invoke_from_event_loop([&ui, new_name]() {
+        ui->set_server_name(slint::SharedString(new_name));
+      });
+    });
+
+    client.set_on_auth_error([&ui](const std::string &reason) {
       slint::invoke_from_event_loop([&ui, reason]() {
         ui->set_status_error(slint::SharedString(reason));
         ui->set_active_screen(Screen::Login);
       });
     });
+
 
     client.set_on_command_error([&ui](const std::string &reason) {
       slint::invoke_from_event_loop([&ui, reason]() {
@@ -98,28 +119,28 @@ int main() {
       });
     });
 
-    client.set_on_room_list(
-        [&ui, &client_state, &state_mutex, channels_model]() {
-          std::vector<ChannelInfo> ui_rooms;
-          int current_id = 1;
-          std::string current_name;
-          {
-            std::lock_guard<std::mutex> lock(state_mutex);
-            current_id = client_state.get_current_room_id();
-            current_name = client_state.get_current_room_name();
-            for (const auto &[id, name] : client_state.get_rooms()) {
-              ui_rooms.push_back(
-                  ChannelInfo{id, slint::SharedString(name), false, false});
-            }
-          }
-          slint::invoke_from_event_loop(
-              [&ui, channels_model, current_id, current_name,
-               ui_rooms = std::move(ui_rooms)]() mutable {
-                ui->set_active_channel_id(current_id);
-                ui->set_active_channel_name(slint::SharedString(current_name));
-                channels_model->set_vector(std::move(ui_rooms));
-              });
-        });
+    client.set_on_room_list([&ui, &client_state, &state_mutex,
+                             channels_model]() {
+      std::vector<ChannelInfo> ui_rooms;
+      int current_id = 1;
+      std::string current_name;
+      {
+        std::lock_guard<std::mutex> lock(state_mutex);
+        current_id = client_state.get_current_room_id();
+        current_name = client_state.get_current_room_name();
+        for (const auto &[id, name] : client_state.get_rooms()) {
+          ui_rooms.push_back(
+              ChannelInfo{id, slint::SharedString(name), false, false});
+        }
+      }
+      slint::invoke_from_event_loop([&ui, channels_model, current_id,
+                                     current_name,
+                                     ui_rooms = std::move(ui_rooms)]() mutable {
+        ui->set_active_channel_id(current_id);
+        ui->set_active_channel_name(slint::SharedString(current_name));
+        channels_model->set_vector(std::move(ui_rooms));
+      });
+    });
 
     client.set_on_user_list([&client_state, &state_mutex, users_model]() {
       std::vector<UserInfo> ui_users;
@@ -129,9 +150,10 @@ int main() {
           if (id == 0) {
             continue;
           }
-          ui_users.push_back(UserInfo{
-              id, slint::SharedString(name),
-              slint::SharedString(client_state.get_user_badge(id))});
+          ui_users.push_back(
+          UserInfo{id, slint::SharedString(name),
+            slint::SharedString(client_state.get_user_badge(id)),
+            parse_hex_color(client_state.get_user_color(id))});
         }
       }
       slint::invoke_from_event_loop(
@@ -146,7 +168,7 @@ int main() {
         std::lock_guard<std::mutex> lock(state_mutex);
         for (const auto &r : client_state.get_role_catalog()) {
           ui_roles.push_back(RoleInfo{r.id, slint::SharedString(r.name),
-                                      static_cast<int>(r.permissions)});
+         static_cast<int>(r.permissions), parse_hex_color(r.color)});
         }
       }
       slint::invoke_from_event_loop(
@@ -160,27 +182,31 @@ int main() {
     client.set_on_message(
         [&client_state, &state_mutex, messages_model](const Message &msg) {
           std::string sender;
+          slint::Color name_col;
           {
             std::lock_guard<std::mutex> lock(state_mutex);
             sender = client_state.get_user_badge(msg.user_id) +
                      client_state.get_username(msg.user_id);
+            name_col =
+                parse_hex_color(client_state.get_user_color(msg.user_id));
           }
           std::string text = msg.message;
           std::string ts = format_timestamp(msg.timestamp);
 
-          slint::invoke_from_event_loop([messages_model, sender, text, ts]() {
-            messages_model->push_back(ChatMessage{slint::SharedString(sender),
-                                                  slint::SharedString(text),
-                                                  slint::SharedString(ts)});
-          });
+          slint::invoke_from_event_loop(
+              [messages_model, sender, text, ts, name_col]() {
+                messages_model->push_back(ChatMessage{
+                    slint::SharedString(sender), slint::SharedString(text),
+                    slint::SharedString(ts), name_col});
+              });
         });
 
     std::thread net_thread([&io]() { io.run(); });
 
     // --- UI -> Network Callbacks ---
-
     ui->on_connect_to_server(
-        [&ui, &server_host, &server_port](slint::SharedString host, int port) {
+        [&ui, &io, &client, &server_host, &server_port](slint::SharedString host,
+                                                        int port) {
           std::string host_str(host);
           if (!host_str.empty() && host_str != "localhost" &&
               !isValidIP(host_str)) {
@@ -193,13 +219,27 @@ int main() {
           }
           server_host = host_str.empty() ? "127.0.0.1" : host_str;
           server_port = static_cast<uint16_t>(port);
+          ui->set_server_name("Arcadia");
           ui->set_status_error("");
           ui->set_active_screen(Screen::Login);
+
+          boost::asio::post(io, [&client, &ui, server_host, server_port]() {
+            try {
+              client.connect_to_server(server_host, server_port);
+            } catch (const std::exception &e) {
+              std::string err = e.what();
+              slint::invoke_from_event_loop([&ui, err]() {
+                ui->set_status_error(
+                    slint::SharedString("Connection error: " + err));
+                ui->set_active_screen(Screen::ConnectServer);
+              });
+            }
+          });
         });
 
-    ui->on_login([&ui, &io, &client, &server_host, &server_port](
-                     slint::SharedString user, slint::SharedString pass,
-                     bool is_register) {
+    ui->on_login([&ui, &io, &client](slint::SharedString user,
+                                     slint::SharedString pass,
+                                     bool is_register) {
       if (user.empty() || pass.empty()) {
         ui->set_status_error("Username and password cannot be empty.");
         return;
@@ -208,18 +248,8 @@ int main() {
       std::string username(user);
       std::string password(pass);
 
-      boost::asio::post(io, [&client, &ui, server_host, server_port, username,
-                             password, is_register]() {
-        try {
-          client.connect(server_host, server_port, username, password,
-                         is_register);
-        } catch (const std::exception &e) {
-          std::string err = e.what();
-          slint::invoke_from_event_loop([&ui, err]() {
-            ui->set_status_error(
-                slint::SharedString("Connection error: " + err));
-          });
-        }
+      boost::asio::post(io, [&client, username, password, is_register]() {
+        client.authenticate(username, password, is_register);
       });
     });
 
@@ -249,12 +279,15 @@ int main() {
     ui->on_delete_channel(
         [&client](int room_id) { client.delete_room(room_id); });
 
-    ui->on_create_role([&client](slint::SharedString name, int perms) {
-      client.create_role(std::string(name), static_cast<uint32_t>(perms));
+    ui->on_create_role([&client](slint::SharedString name, int perms,
+                                slint::SharedString color) {
+      client.create_role(std::string(name), static_cast<uint32_t>(perms),
+                        std::string(color));
     });
 
-    ui->on_delete_role(
-        [&client](slint::SharedString name) { client.delete_role(std::string(name)); });
+    ui->on_delete_role([&client](slint::SharedString name) {
+      client.delete_role(std::string(name));
+    });
 
     ui->on_assign_role([&client](int user_id, slint::SharedString role_name) {
       client.assign_role(user_id, std::string(role_name));

@@ -32,7 +32,8 @@ public:
   load_messages(std::unordered_map<int, std::map<int, Message>> &room_history,
                 int &last_message_id);
 
-  int insert_role(const std::string &name, uint32_t permissions);
+  int insert_role(const std::string &name, uint32_t permissions,
+                  const std::string &color = "#ffffff");
   void delete_role(int role_id);
   int insert_user(const std::string &username, const std::string &password_hash,
                   int default_role_id);
@@ -44,6 +45,9 @@ public:
   void delete_room(int room_id);
 
   int insert_message(const Message &msg);
+
+  void set_server_name(const std::string &server_name);
+  std::string get_server_name();
 
 private:
   void exec_sql(const char *sql);

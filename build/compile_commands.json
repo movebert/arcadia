@@ -1,0 +1,74 @@
+[
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/g++ -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -g -std=gnu++20 -Wall -Wextra -o CMakeFiles/server_app.dir/server/server.cpp.o -c /home/j/Documents/arcadia/server/server.cpp",
+  "file": "/home/j/Documents/arcadia/server/server.cpp",
+  "output": "CMakeFiles/server_app.dir/server/server.cpp.o"
+},
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/g++ -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -g -std=gnu++20 -Wall -Wextra -o CMakeFiles/server_app.dir/server/asio_server.cpp.o -c /home/j/Documents/arcadia/server/asio_server.cpp",
+  "file": "/home/j/Documents/arcadia/server/asio_server.cpp",
+  "output": "CMakeFiles/server_app.dir/server/asio_server.cpp.o"
+},
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/g++ -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -g -std=gnu++20 -Wall -Wextra -o CMakeFiles/server_app.dir/server/user.cpp.o -c /home/j/Documents/arcadia/server/user.cpp",
+  "file": "/home/j/Documents/arcadia/server/user.cpp",
+  "output": "CMakeFiles/server_app.dir/server/user.cpp.o"
+},
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/g++ -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -g -std=gnu++20 -Wall -Wextra -o CMakeFiles/server_app.dir/server/database.cpp.o -c /home/j/Documents/arcadia/server/database.cpp",
+  "file": "/home/j/Documents/arcadia/server/database.cpp",
+  "output": "CMakeFiles/server_app.dir/server/database.cpp.o"
+},
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/g++ -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -g -std=gnu++20 -Wall -Wextra -o CMakeFiles/server_app.dir/server/message.cpp.o -c /home/j/Documents/arcadia/server/message.cpp",
+  "file": "/home/j/Documents/arcadia/server/message.cpp",
+  "output": "CMakeFiles/server_app.dir/server/message.cpp.o"
+},
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/g++ -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -g -std=gnu++20 -Wall -Wextra -o CMakeFiles/server_app.dir/shared/shared_asio.cpp.o -c /home/j/Documents/arcadia/shared/shared_asio.cpp",
+  "file": "/home/j/Documents/arcadia/shared/shared_asio.cpp",
+  "output": "CMakeFiles/server_app.dir/shared/shared_asio.cpp.o"
+},
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/gcc -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -g -Wall -Wextra -o CMakeFiles/server_app.dir/deps/src/sqlite3.c.o -c /home/j/Documents/arcadia/deps/src/sqlite3.c",
+  "file": "/home/j/Documents/arcadia/deps/src/sqlite3.c",
+  "output": "CMakeFiles/server_app.dir/deps/src/sqlite3.c.o"
+},
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/g++ -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/build -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/client -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -isystem /home/j/Documents/arcadia/deps/slint/include/slint -g -std=gnu++20 -Wall -Wextra -o CMakeFiles/client_app.dir/client/client.cpp.o -c /home/j/Documents/arcadia/client/client.cpp",
+  "file": "/home/j/Documents/arcadia/client/client.cpp",
+  "output": "CMakeFiles/client_app.dir/client/client.cpp.o"
+},
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/g++ -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/build -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/client -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -isystem /home/j/Documents/arcadia/deps/slint/include/slint -g -std=gnu++20 -Wall -Wextra -o CMakeFiles/client_app.dir/client/asio_client.cpp.o -c /home/j/Documents/arcadia/client/asio_client.cpp",
+  "file": "/home/j/Documents/arcadia/client/asio_client.cpp",
+  "output": "CMakeFiles/client_app.dir/client/asio_client.cpp.o"
+},
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/g++ -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/build -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/client -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -isystem /home/j/Documents/arcadia/deps/slint/include/slint -g -std=gnu++20 -Wall -Wextra -o CMakeFiles/client_app.dir/server/message.cpp.o -c /home/j/Documents/arcadia/server/message.cpp",
+  "file": "/home/j/Documents/arcadia/server/message.cpp",
+  "output": "CMakeFiles/client_app.dir/server/message.cpp.o"
+},
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/g++ -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/build -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/client -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -isystem /home/j/Documents/arcadia/deps/slint/include/slint -g -std=gnu++20 -Wall -Wextra -o CMakeFiles/client_app.dir/shared/shared_asio.cpp.o -c /home/j/Documents/arcadia/shared/shared_asio.cpp",
+  "file": "/home/j/Documents/arcadia/shared/shared_asio.cpp",
+  "output": "CMakeFiles/client_app.dir/shared/shared_asio.cpp.o"
+},
+{
+  "directory": "/home/j/Documents/arcadia/build",
+  "command": "/usr/bin/g++ -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -I/home/j/Documents/arcadia/build -I/home/j/Documents/arcadia/deps/include -I/home/j/Documents/arcadia/client -I/home/j/Documents/arcadia/server -I/home/j/Documents/arcadia/shared -isystem /home/j/Documents/arcadia/deps/slint/include/slint -g -std=gnu++20 -Wall -Wextra -o CMakeFiles/client_app.dir/slint_generated_app-window_1.cpp.o -c /home/j/Documents/arcadia/build/slint_generated_app-window_1.cpp",
+  "file": "/home/j/Documents/arcadia/build/slint_generated_app-window_1.cpp",
+  "output": "CMakeFiles/client_app.dir/slint_generated_app-window_1.cpp.o"
+}
+]
