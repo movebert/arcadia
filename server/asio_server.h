@@ -27,7 +27,8 @@ enum class PacketType : uint8_t {
   CreateRole = 13,
   DeleteRole = 14,
   AssignRole = 15,
-  RoleCatalog = 16
+  RoleCatalog = 16,
+  ServerInfo = 17
 };
 
 class AsioServer;
@@ -35,7 +36,6 @@ class AsioServer;
 class ClientSession : public std::enable_shared_from_this<ClientSession> {
 public:
   ClientSession(boost::asio::ip::tcp::socket socket, AsioServer &server);
-
   void start();
   void deliver(const std::vector<uint8_t> &packet);
   int get_room_id() const { return current_room_id_.load(); }
@@ -66,10 +66,12 @@ public:
   void broadcast_room_list();
   void broadcast_role_list();
   void remove_session(const std::shared_ptr<ClientSession> &session);
-
+  std::string get_server_name();
+  void set_server_name_admin(const std::string &new_name);
   bool user_has_permission(int user_id, Permission perm);
   bool room_exists(const std::string &room_name);
-  int create_role_admin(const std::string &name, uint32_t permissions);
+  int create_role_admin(const std::string &name, uint32_t permissions,
+                        const std::string &color = "#ff0000");
   bool assign_role_admin(int user_id, const std::string &role_name);
   void broadcast_role_catalog();
   bool delete_role_admin(const std::string &role_name);

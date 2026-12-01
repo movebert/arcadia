@@ -38,7 +38,17 @@ void Database::ensure_tables_exist() {
   exec_sql("CREATE TABLE IF NOT EXISTS roles ("
            "role_id INTEGER PRIMARY KEY AUTOINCREMENT, "
            "name TEXT UNIQUE NOT NULL, "
-           "permissions INTEGER NOT NULL);");
+           "permissions INTEGER NOT NULL, "
+           "color TEXT NOT NULL DEFAULT '#dbdee1');");
+  try {
+    exec_sql(
+        "ALTER TABLE roles ADD COLUMN color TEXT NOT NULL DEFAULT '#ffffff';");
+  } catch (const std::exception &e) {
+    std::string msg = e.what();
+    if (msg.find("duplicate column name") == std::string::npos) {
+      throw;
+    }
+  }
   exec_sql("CREATE TABLE IF NOT EXISTS users ("
            "user_id INTEGER PRIMARY KEY AUTOINCREMENT, "
            "username TEXT UNIQUE NOT NULL, "
@@ -58,13 +68,17 @@ void Database::ensure_tables_exist() {
       "room_id INTEGER NOT NULL REFERENCES rooms(room_id) ON DELETE CASCADE, "
       "content TEXT NOT NULL, "
       "timestamp_ms INTEGER NOT NULL);");
+  exec_sql("CREATE TABLE IF NOT EXISTS server_settings ("
+           "key TEXT PRIMARY KEY, "
+           "value TEXT NOT NULL);");
 }
+
 
 void Database::load_roles(std::unordered_map<int, Role> &roles,
                           std::unordered_map<std::string, int> &role_to_id,
                           int &role_amount) {
-  const char *sql =
-      "SELECT role_id, name, permissions FROM roles ORDER BY role_id ASC;";
+  const char *sql = "SELECT role_id, name, permissions, color FROM roles "
+                    "ORDER BY role_id ASC;";
   sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
     throw std::runtime_error(sqlite3_errmsg(db_));
@@ -75,7 +89,11 @@ void Database::load_roles(std::unordered_map<int, Role> &roles,
         reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1));
     std::string name = raw_name ? raw_name : "";
     uint32_t perms = static_cast<uint32_t>(sqlite3_column_int64(stmt, 2));
-    roles[id] = Role{id, name, perms};
+    const char *raw_color =
+        reinterpret_cast<const char *>(sqlite3_column_text(stmt, 3));
+    std::string color = raw_color ? raw_color : "#ffffff";
+
+    roles[id] = Role{id, name, perms, color};
     role_to_id[name] = id;
     if (id > role_amount) {
       role_amount = id;
@@ -176,10 +194,11 @@ void Database::load_messages(
   sqlite3_finalize(stmt);
 }
 
-int Database::insert_role(const std::string &name, uint32_t permissions) {
+int Database::insert_role(const std::string &name, uint32_t permissions,
+                          const std::string &color) {
   const char *sql =
-      "INSERT INTO roles (name, permissions) VALUES (?, ?) "
-      "ON CONFLICT(name) DO UPDATE SET permissions = excluded.permissions "
+      "INSERT INTO roles (name, permissions, color) VALUES (?, ?, ?) "
+      "ON CONFLICT(name) DO UPDATE SET color = excluded.color "
       "RETURNING role_id;";
   sqlite3_stmt *stmt = nullptr;
   if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
@@ -187,6 +206,7 @@ int Database::insert_role(const std::string &name, uint32_t permissions) {
   }
   sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_TRANSIENT);
   sqlite3_bind_int64(stmt, 2, static_cast<int64_t>(permissions));
+  sqlite3_bind_text(stmt, 3, color.c_str(), -1, SQLITE_TRANSIENT);
   int role_id = -1;
   if (sqlite3_step(stmt) == SQLITE_ROW) {
     role_id = sqlite3_column_int(stmt, 0);
@@ -332,4 +352,36 @@ int Database::insert_message(const Message &msg) {
   }
   sqlite3_finalize(stmt);
   return msg_id;
+}
+
+void Database::set_server_name(const std::string &server_name) {
+  const char *sql =
+      "INSERT INTO server_settings (key, value) VALUES ('server_name', ?) "
+      "ON CONFLICT(key) DO UPDATE SET value = excluded.value;";
+  sqlite3_stmt *stmt = nullptr;
+  if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+    throw std::runtime_error(sqlite3_errmsg(db_));
+  }
+  sqlite3_bind_text(stmt, 1, server_name.c_str(), -1, SQLITE_TRANSIENT);
+  sqlite3_step(stmt);
+  sqlite3_finalize(stmt);
+}
+
+std::string Database::get_server_name() {
+  const char *sql =
+      "SELECT value FROM server_settings WHERE key = 'server_name';";
+  sqlite3_stmt *stmt = nullptr;
+  if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+    throw std::runtime_error(sqlite3_errmsg(db_));
+  }
+  std::string result = "";
+  if (sqlite3_step(stmt) == SQLITE_ROW) {
+    const char *raw_val =
+        reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0));
+    if (raw_val) {
+      result = raw_val;
+    }
+  }
+  sqlite3_finalize(stmt);
+  return result;
 }

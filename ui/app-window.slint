@@ -14,7 +14,7 @@ export enum Screen {
 }
 
 export component AppWindow inherits Window {
-    title: "Arcadia";
+    title: root.active-screen == Screen.connect-server ? "Arcadia" : "Arcadia: " + root.server-name;
     default-font-family: "Liberation Sans";
     preferred-width: 1040px;
     preferred-height: 660px;
@@ -24,6 +24,7 @@ export component AppWindow inherits Window {
 
     in-out property <Screen> active-screen: Screen.connect-server;
     in-out property <string> status-error: "";
+    in-out property <string> server-name: "Arcadia";
 
     in-out property <[ChannelInfo]> channels: [];
     in-out property <[ChatMessage]> messages: [];
@@ -39,7 +40,7 @@ export component AppWindow inherits Window {
     callback select-channel(int);
     callback create-channel(string);
     callback delete-channel(int);
-    callback create-role(string, int);
+    callback create-role(string, int, string);
     callback delete-role(string);
     callback assign-role(int, string);
 
@@ -49,6 +50,7 @@ export component AppWindow inherits Window {
     }
 
     if (root.active-screen == Screen.login): LoginScreen {
+        server-name: root.server-name;
         error-message: root.status-error;
         submit-auth(user, pass, is-reg) => { root.login(user, pass, is-reg); }
         back-to-connect => {
@@ -57,7 +59,9 @@ export component AppWindow inherits Window {
         }
     }
 
+
     if (root.active-screen == Screen.chat): ChatScreen {
+        server-name: root.server-name;
         channels: root.channels;
         messages: root.messages;
         users: root.users;
@@ -69,7 +73,7 @@ export component AppWindow inherits Window {
         select-channel(id) => { root.select-channel(id); }
         create-channel(name) => { root.create-channel(name); }
         delete-channel(id) => { root.delete-channel(id); }
-        create-role(name, perms) => { root.create-role(name, perms); }
+        create-role(name, perms, col) => { root.create-role(name, perms, col); }
         delete-role(name) => { root.delete-role(name); }
         assign-role(uid, rname) => { root.assign-role(uid, rname); }
     }

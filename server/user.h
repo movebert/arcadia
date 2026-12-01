@@ -25,6 +25,7 @@ struct Role {
   int id = 0;
   std::string name = "Member";
   uint32_t permissions = static_cast<uint32_t>(Permission::SendMessages);
+  std::string color = "#ffffff";
 };
 
 class User {

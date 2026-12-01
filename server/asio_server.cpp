@@ -101,9 +101,11 @@ void ClientSession::read_payload(uint32_t body_length) {
                 current_room_id_ = 1;
                 std::cout << "[INFO] User '" << username
                           << "' authenticated with ID " << user_id << "\n";
-
+                json::object welcome_obj;
+                welcome_obj["user_id"] = user_id;
+                welcome_obj["server_name"] = server_.get_server_name();
                 deliver(AsioServer::build_packet(PacketType::Welcome,
-                                                 std::to_string(user_id)));
+                                                 json::serialize(welcome_obj)));
 
                 server_.broadcast_user_list();
                 server_.broadcast_room_list();
@@ -180,7 +182,11 @@ void ClientSession::read_payload(uint32_t body_length) {
               std::string name = json::value_to<std::string>(obj.at("name"));
               uint32_t perms =
                   static_cast<uint32_t>(obj.at("permissions").as_int64());
-              server_.create_role_admin(name, perms);
+              std::string color =
+                  obj.contains("color")
+                      ? json::value_to<std::string>(obj.at("color"))
+                      : "#ffffff";
+              server_.create_role_admin(name, perms, color);
               server_.broadcast_role_catalog();
             } else if (type == PacketType::DeleteRole) {
               if (authenticated_user_id_ <= 0 ||
@@ -208,8 +214,7 @@ void ClientSession::read_payload(uint32_t body_length) {
                 return;
               }
               auto obj = json::parse(data_str).as_object();
-              int target_id =
-                  static_cast<int>(obj.at("user_id").as_int64());
+              int target_id = static_cast<int>(obj.at("user_id").as_int64());
               std::string role_name =
                   json::value_to<std::string>(obj.at("role_name"));
               if (!server_.assign_role_admin(target_id, role_name)) {
@@ -280,6 +285,8 @@ void AsioServer::do_accept() {
         std::lock_guard<std::mutex> lock(sessions_mutex_);
         sessions_.push_back(session);
       }
+      session->deliver(
+          build_packet(PacketType::ServerInfo, get_server_name()));
       session->start();
     } else {
       std::cerr << "[ERROR] Accept failed: " << ec.message() << "\n";
@@ -453,6 +460,7 @@ void AsioServer::broadcast_role_catalog() {
       json::object r_obj;
       r_obj["name"] = role.name;
       r_obj["permissions"] = role.permissions;
+      r_obj["color"] = role.color;
       obj[std::to_string(id)] = std::move(r_obj);
     }
   }
@@ -490,9 +498,10 @@ bool AsioServer::user_has_permission(int user_id, Permission perm) {
 }
 
 int AsioServer::create_role_admin(const std::string &name,
-                                  uint32_t permissions) {
+                                  uint32_t permissions,
+                                  const std::string &color) {
   std::lock_guard<std::mutex> lock(state_mutex_);
-  return state_.create_role(name, permissions);
+  return state_.create_role(name, permissions, color);
 }
 
 bool AsioServer::assign_role_admin(int user_id, const std::string &role_name) {
@@ -515,7 +524,7 @@ std::unordered_map<int, Role> AsioServer::get_roles_snapshot() {
 std::vector<uint8_t> AsioServer::build_packet(PacketType type,
                                               const std::string &payload) {
   uint32_t body_size = static_cast<uint32_t>(1 + payload.size());
-  uint32_t net_size = htonl(body_size);
+  uint32_t net_size = host_to_net32(body_size);
 
   std::vector<uint8_t> packet(sizeof(net_size) + body_size);
   std::memcpy(packet.data(), &net_size, sizeof(net_size));
@@ -524,4 +533,23 @@ std::vector<uint8_t> AsioServer::build_packet(PacketType type,
               payload.size());
 
   return packet;
+}
+
+std::string AsioServer::get_server_name() {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.getServerName();
+}
+
+void AsioServer::set_server_name_admin(const std::string &new_name) {
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    state_.setServerName(new_name);
+  }
+
+  std::vector<uint8_t> packet = build_packet(PacketType::ServerInfo, new_name);
+
+  std::lock_guard<std::mutex> lock(sessions_mutex_);
+  for (const auto &session : sessions_) {
+    session->deliver(packet);
+  }
 }

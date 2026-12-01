@@ -24,9 +24,9 @@
 class ServerInstance {
 public:
   ServerInstance()
-      : ip("127.0.0.1"), port(8080), last_message_id(0), message_history(),
-        user_amount(0), room_amount(0), role_amount_(0), db_(), users(),
-        rooms(), rooms_to_id(), room_history() {
+      : ip("127.0.0.1"), server_name(), port(8080), last_message_id(0),
+        message_history(), user_amount(0), room_amount(0), role_amount_(0),
+        users(), rooms(), rooms_to_id(), room_history(), db_() {
     if (sodium_init() < 0) {
       throw std::runtime_error("Failed to initialize libsodium");
     }
@@ -35,40 +35,24 @@ public:
     db_.load_users(users, username_to_id_, user_amount);
     db_.load_rooms(rooms, rooms_to_id, room_amount);
     db_.load_messages(room_history, last_message_id);
+    server_name = db_.get_server_name();
 
     if (rooms.empty()) {
       create_room("General");
     }
-    if (roles.empty()) {
-      create_role("Member", static_cast<uint32_t>(Permission::SendMessages));
-      create_role("Moderator", static_cast<uint32_t>(Permission::SendMessages |
-                                                     Permission::CreateRooms |
-                                                     Permission::RenameRooms |
-                                                     Permission::KickUsers));
-      create_role("Admin", static_cast<uint32_t>(Permission::All));
-    }
+  if (roles.empty()) {
+    create_role("Member", static_cast<uint32_t>(Permission::SendMessages),
+                "#ffffff");
+    create_role("Moderator",
+                static_cast<uint32_t>(Permission::SendMessages |
+                                      Permission::CreateRooms |
+                                      Permission::RenameRooms |
+                                      Permission::KickUsers),
+                "#ff9d00");
+    create_role("Admin", static_cast<uint32_t>(Permission::All), "#ff0000");
+  }
   }
 
-  // no need for this since sqlite handles this, but keeping it here for
-  // later.
-
-  // ServerInstance(std::string s_ip, int s_port, int s_message_id,
-  //                int s_user_amount, int s_room_amount,
-  //                std::unordered_map<int, std::string> s_rooms,
-  //                std::unordered_map<std::string, int> s_rooms_to_id,
-  //                std::unordered_map<int, std::map<int, Message>>
-  //                s_room_history, std::map<int, Message> s_message_history,
-  //                std::unordered_map<int, User> s_users)
-  //     : ip(std::move(s_ip)), port(s_port), last_message_id(s_message_id),
-  //       room_amount(s_room_amount), rooms(s_rooms),
-  //       rooms_to_id(s_rooms_to_id), room_history(s_room_history),
-  //       message_history(std::move(s_message_history)),
-  //       user_amount(s_user_amount), users(std::move(s_users)) {
-  //   if (sodium_init() < 0) {
-  //     throw std::runtime_error("Failed to initialize libsodium");
-  //   }
-  // }
-  //
   ~ServerInstance() {
     message_history.clear();
     room_history.clear();
@@ -82,6 +66,13 @@ public:
   std::string getIp() { return ip; }
 
   void setIp(std::string new_ip) { ip = new_ip; }
+
+  std::string getServerName() { return server_name; }
+
+  void setServerName(std::string new_server_name) {
+    server_name = std::move(new_server_name);
+    db_.set_server_name(server_name);
+  }
 
   int getPort() { return port; }
 
@@ -201,19 +192,22 @@ public:
     }
     return result;
   }
-  int create_role(const std::string &name, uint32_t permissions) {
-    auto it = role_to_id_.find(name);
-    if (it != role_to_id_.end()) {
-      return it->second;
-    }
-    int id = db_.insert_role(name, permissions);
-    if (id > role_amount_) {
-      role_amount_ = id;
-    }
-    roles[id] = Role{id, name, permissions};
-    role_to_id_[name] = id;
-    return id;
+
+int create_role(const std::string &name, uint32_t permissions,
+                const std::string &color = "#ffffff") {
+  auto it = role_to_id_.find(name);
+  if (it != role_to_id_.end()) {
+    return it->second;
   }
+  int id = db_.insert_role(name, permissions, color);
+  if (id > role_amount_) {
+    role_amount_ = id;
+  }
+  roles[id] = Role{id, name, permissions, color};
+  role_to_id_[name] = id;
+  return id;
+}
+
 
   bool assign_role(int user_id, const std::string &role_name) {
     auto u_it = users.find(user_id);
@@ -243,7 +237,6 @@ public:
     db_.delete_role(role_id);
     return true;
   }
-
 
   bool user_has_permission(int user_id, Permission perm) const {
     auto u_it = users.find(user_id);
@@ -312,6 +305,7 @@ public:
 
 private:
   std::string ip;
+  std::string server_name;
   int port;
   int last_message_id;
   std::map<int, Message> message_history;
