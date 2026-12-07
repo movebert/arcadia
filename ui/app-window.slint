@@ -1,5 +1,6 @@
 import "fonts/LiberationSans-Regular.ttf";
 import "fonts/LiberationSans-Bold.ttf";
+import "fonts/AkiraExpanded.otf";
 
 import { ConnectScreen } from "connect-screen.slint";
 import { LoginScreen } from "login-screen.slint";
@@ -15,6 +16,7 @@ export enum Screen {
 
 export component AppWindow inherits Window {
     title: root.active-screen == Screen.connect-server ? "Arcadia" : "Arcadia: " + root.server-name;
+    icon: @image-url("arcadiaicon.png");
     default-font-family: "Liberation Sans";
     preferred-width: 1040px;
     preferred-height: 660px;
