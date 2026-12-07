@@ -34,6 +34,7 @@ export component ChatScreen inherits Rectangle {
     in property <[ChatMessage]> messages: [];
     in property <[UserInfo]> users: [];
     in property <[RoleInfo]> roles: [];
+    in property <int> scroll-trigger: 0;
     in-out property <int> active-channel-id: 1;
     in-out property <string> active-channel-name: "General";
     in-out property <string> command-error: "";
@@ -204,8 +205,11 @@ export component ChatScreen inherits Rectangle {
                 }
             }
 
-            ScrollView {
+            chat-scroll := ScrollView {
                 vertical-stretch: 1;
+                changed content-height => {
+                    self.content-y = Math.min(0px, self.visible-height - self.content-height);
+                }
                 VerticalBox {
                     padding: 16px;
                     spacing: 12px;

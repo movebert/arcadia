@@ -68,7 +68,7 @@ int main() {
     auto work_guard = boost::asio::make_work_guard(io);
     AsioClient client(io, client_state, state_mutex);
 
-    auto sync_history_to_ui = [&client_state, &state_mutex, messages_model]() {
+    auto sync_history_to_ui = [&ui, &client_state, &state_mutex, messages_model]() {
       std::vector<ChatMessage> ui_msgs;
       {
         std::lock_guard<std::mutex> lock(state_mutex);
@@ -83,8 +83,9 @@ int main() {
         }
       }
       slint::invoke_from_event_loop(
-          [messages_model, ui_msgs = std::move(ui_msgs)]() mutable {
+          [&ui, messages_model, ui_msgs = std::move(ui_msgs)]() mutable {
             messages_model->set_vector(std::move(ui_msgs));
+            ui->set_scroll_trigger(ui->get_scroll_trigger() + 1);
           });
     };
 
@@ -180,7 +181,7 @@ int main() {
     client.set_on_history([sync_history_to_ui]() { sync_history_to_ui(); });
 
     client.set_on_message(
-        [&client_state, &state_mutex, messages_model](const Message &msg) {
+        [&ui, &client_state, &state_mutex, messages_model](const Message &msg) {
           std::string sender;
           slint::Color name_col;
           {
@@ -194,10 +195,11 @@ int main() {
           std::string ts = format_timestamp(msg.timestamp);
 
           slint::invoke_from_event_loop(
-              [messages_model, sender, text, ts, name_col]() {
+              [&ui, messages_model, sender, text, ts, name_col]() {
                 messages_model->push_back(ChatMessage{
                     slint::SharedString(sender), slint::SharedString(text),
                     slint::SharedString(ts), name_col});
+                ui->set_scroll_trigger(ui->get_scroll_trigger() + 1);
               });
         });
 
