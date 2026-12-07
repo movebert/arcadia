@@ -382,8 +382,6 @@ export component ChatScreen inherits Rectangle {
     }
     // 4. MODAL OVERLAY: Create, Delete & Assign Roles
     if (root.show-role-modal): Rectangle {
-        width: 100%;
-        height: 100%;
         background: #00000099;
 
         TouchArea { clicked => { root.show-role-modal = false; } }

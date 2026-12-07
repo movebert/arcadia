@@ -11,15 +11,46 @@ else()
   add_compile_options(-Wall -Wextra)
 endif()
 
-# Point CMake to your local Slint extraction in deps/slint
-list(APPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/deps/slint")
+include(FetchContent)
 
-find_package(Boost REQUIRED COMPONENTS json)
+# 1. Local Slint extraction (if present), otherwise fetch Slint 1.19 automatically
+if(EXISTS "${CMAKE_SOURCE_DIR}/deps/slint")
+  list(APPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/deps/slint")
+endif()
+
+find_package(Slint QUIET)
+if(NOT Slint_FOUND)
+  FetchContent_Declare(
+    Slint
+    GIT_REPOSITORY https://github.com
+    GIT_TAG        v1.19.0
+    SOURCE_SUBDIR  api/cpp
+  )
+  FetchContent_MakeAvailable(Slint)
+endif()
+
+# 2. libsodium (System/vcpkg -> local deps/lib -> FetchContent fallback)
 find_package(unofficial-sodium CONFIG QUIET)
-find_package(Threads REQUIRED)
-find_package(Slint REQUIRED)
+if(unofficial-sodium_FOUND)
+  set(SODIUM_TARGET unofficial-sodium::sodium)
+else()
+  find_library(SODIUM_LIB sodium HINTS "${CMAKE_SOURCE_DIR}/deps/lib")
+  if(SODIUM_LIB)
+    set(SODIUM_TARGET ${SODIUM_LIB})
+  else()
+    FetchContent_Declare(
+      libsodium
+      GIT_REPOSITORY https://github.com
+      GIT_TAG        master
+    )
+    FetchContent_MakeAvailable(libsodium)
+    set(SODIUM_TARGET sodium)
+  endif()
+endif()
 
-# Server executable (with embedded SQLite)
+find_package(Threads REQUIRED)
+
+# --- Server Executable (with embedded SQLite) ---
 add_executable(server_app
   server/server.cpp
   server/asio_server.cpp
@@ -31,14 +62,7 @@ add_executable(server_app
 )
 
 target_include_directories(server_app PRIVATE deps/include server shared)
-target_link_libraries(server_app PRIVATE Boost::boost Boost::json Threads::Threads)
-
-if(unofficial-sodium_FOUND)
-  target_link_libraries(server_app PRIVATE unofficial-sodium::sodium)
-else()
-  find_library(SODIUM_LIB sodium HINTS "${CMAKE_SOURCE_DIR}/deps/lib" REQUIRED)
-  target_link_libraries(server_app PRIVATE ${SODIUM_LIB})
-endif()
+target_link_libraries(server_app PRIVATE ${SODIUM_TARGET} Threads::Threads)
 
 if(WIN32)
   target_link_libraries(server_app PRIVATE ws2_32 mswsock)
@@ -46,7 +70,7 @@ elseif(UNIX AND NOT APPLE)
   target_link_libraries(server_app PRIVATE dl)
 endif()
 
-# Client executable (with Slint UI)
+# --- Client Executable (with Slint UI) ---
 add_executable(client_app
   client/client.cpp
   client/asio_client.cpp
@@ -54,13 +78,11 @@ add_executable(client_app
   shared/shared_asio.cpp
 )
 
-slint_target_sources(client_app ui/app-window.slint)
-
+slint_target_sources(client_app ui/app-window.slint EDITION 1.19)
 
 target_include_directories(client_app PRIVATE deps/include client server shared)
-target_link_libraries(client_app PRIVATE Slint::Slint Boost::boost Boost::json Threads::Threads)
+target_link_libraries(client_app PRIVATE Slint::Slint Threads::Threads)
 
 if(WIN32)
   target_link_libraries(client_app PRIVATE ws2_32 mswsock)
 endif()
-

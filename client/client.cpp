@@ -16,6 +16,8 @@
 #include <thread>
 #include <vector>
 #include <unordered_set>
+#include <cstdio>
+#include <filesystem>
 
 namespace {
 std::string format_timestamp(const std::chrono::system_clock::time_point &tp) {
@@ -52,22 +54,28 @@ std::string open_native_file_dialog() {
       "System.Windows.Forms; $f = New-Object "
       "System.Windows.Forms.OpenFileDialog; if($f.ShowDialog() -eq 'OK'){ "
       "$f.FileName }\"";
+  FILE *pipe = _popen(cmd, "r");
 #elif __APPLE__
   const char *cmd =
       "osascript -e 'POSIX path of (choose file)' 2>/dev/null";
+  FILE *pipe = popen(cmd, "r");
 #else
   const char *cmd =
       "zenity --file-selection 2>/dev/null || kdialog --getopenfilename . "
       "2>/dev/null";
-#endif
   FILE *pipe = popen(cmd, "r");
+#endif
   if (!pipe) return "";
   char buf[1024];
   std::string result;
   while (fgets(buf, sizeof(buf), pipe)) {
     result += buf;
   }
+#ifdef _WIN32
+  _pclose(pipe);
+#else
   pclose(pipe);
+#endif
   while (!result.empty() && (result.back() == '\n' || result.back() == '\r')) {
     result.pop_back();
   }
@@ -75,17 +83,17 @@ std::string open_native_file_dialog() {
 }
 
 void open_in_system_player(const std::string &local_path) {
+  std::string native_path =
+      std::filesystem::path(local_path).make_preferred().string();
 #ifdef _WIN32
-  std::string cmd = "start \"\" \"" + local_path + "\"";
+  std::string cmd = "start \"\" \"" + native_path + "\"";
 #elif __APPLE__
-  std::string cmd = "open \"" + local_path + "\" &";
+  std::string cmd = "open \"" + native_path + "\" &";
 #else
-  std::string cmd = "xdg-open \"" + local_path + "\" >/dev/null 2>&1 &";
+  std::string cmd = "xdg-open \"" + native_path + "\" >/dev/null 2>&1 &";
 #endif
   std::system(cmd.c_str());
-
 }
-
 } // namespace
 
 int main() {

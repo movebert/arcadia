@@ -1,0 +1,9 @@
+build/
+deps/lib/
+deps/slint/
+deps/libsodium/
+deps/tools/
+deps/share/
+arcadia.db*
+uploads/
+client_cache/

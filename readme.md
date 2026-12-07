@@ -1,4 +1,6 @@
-# WELCOME TO ARCADIA!
+<p align="center">
+  <img src="ui/arcadiaicon.png" alt="Arcadia Logo" width="200" />
+</p>
 
 Arcadia is a simple, easy-to-use C++ messaging service built on a client-server setup with a native **Slint** desktop GUI. You can host or join different servers, chat across rooms, create and delete channels, manage custom server roles and permissions, and send messages with pictures, videos, or whatever else you want as attachments. There is no upload cap or file size limit, and I frankly don't care to add one. 
 
