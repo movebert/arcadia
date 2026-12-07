@@ -28,7 +28,10 @@ enum class PacketType : uint8_t {
   DeleteRole = 14,
   AssignRole = 15,
   RoleCatalog = 16,
-  ServerInfo = 17
+  ServerInfo = 17,
+  UploadAttachment = 18,
+  RequestAttachment = 19,
+  AttachmentData = 20
 };
 
 class AsioServer;
@@ -86,9 +89,18 @@ public:
   int get_or_create_room(const std::string &room_name);
   std::vector<Message> fetch_initial_history(int room_id, int count = 10);
   Message record_incoming_message(const Message &incoming);
-
   static std::vector<uint8_t> build_packet(PacketType type,
                                            const std::string &payload);
+  Message record_incoming_attachment(const Message &incoming,
+                                     const std::string &filename,
+                                     const std::string &mime_type,
+                                     const uint8_t *file_data,
+                                     size_t file_size);
+  bool load_attachment_bytes(int attachment_id, Attachment &out_att,
+                             std::vector<uint8_t> &out_bytes);
+  static std::vector<uint8_t> build_packet(PacketType type,
+                                           const uint8_t *payload,
+                                           size_t payload_size);
 
 private:
   void do_accept();

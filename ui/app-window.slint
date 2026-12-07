@@ -38,6 +38,8 @@ export component AppWindow inherits Window {
     callback connect-to-server(string, int);
     callback login(string, string, bool);
     callback send-message(string);
+    callback pick-attachment(string);
+    callback open-attachment(int, string);
     callback select-channel(int);
     callback create-channel(string);
     callback delete-channel(int);
@@ -72,6 +74,8 @@ export component AppWindow inherits Window {
         active-channel-name <=> root.active-channel-name;
         command-error <=> root.command-error;
         send-message(text) => { root.send-message(text); }
+        pick-attachment(cap) => { root.pick-attachment(cap); }
+        open-attachment(id, fname) => { root.open-attachment(id, fname); }
         select-channel(id) => { root.select-channel(id); }
         create-channel(name) => { root.create-channel(name); }
         delete-channel(id) => { root.delete-channel(id); }

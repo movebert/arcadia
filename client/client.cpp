@@ -15,6 +15,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <unordered_set>
 
 namespace {
 std::string format_timestamp(const std::chrono::system_clock::time_point &tp) {
@@ -31,6 +32,58 @@ slint::Color parse_hex_color(const std::string &hex) {
     return slint::Color::from_rgb_uint8(r, g, b);
   }
   return slint::Color::from_rgb_uint8(242, 243, 245);
+}
+
+struct PendingChatMessage {
+  ChatMessage ui_msg;
+  std::string image_path;
+};
+
+std::string format_bytes(uint64_t bytes) {
+  if (bytes < 1024) return std::to_string(bytes) + " B";
+  if (bytes < 1024 * 1024) return std::to_string(bytes / 1024) + " KB";
+  return std::to_string(bytes / (1024 * 1024)) + " MB";
+}
+
+std::string open_native_file_dialog() {
+#ifdef _WIN32
+  const char *cmd =
+      "powershell -NoProfile -Command \"Add-Type -AssemblyName "
+      "System.Windows.Forms; $f = New-Object "
+      "System.Windows.Forms.OpenFileDialog; if($f.ShowDialog() -eq 'OK'){ "
+      "$f.FileName }\"";
+#elif __APPLE__
+  const char *cmd =
+      "osascript -e 'POSIX path of (choose file)' 2>/dev/null";
+#else
+  const char *cmd =
+      "zenity --file-selection 2>/dev/null || kdialog --getopenfilename . "
+      "2>/dev/null";
+#endif
+  FILE *pipe = popen(cmd, "r");
+  if (!pipe) return "";
+  char buf[1024];
+  std::string result;
+  while (fgets(buf, sizeof(buf), pipe)) {
+    result += buf;
+  }
+  pclose(pipe);
+  while (!result.empty() && (result.back() == '\n' || result.back() == '\r')) {
+    result.pop_back();
+  }
+  return result;
+}
+
+void open_in_system_player(const std::string &local_path) {
+#ifdef _WIN32
+  std::string cmd = "start \"\" \"" + local_path + "\"";
+#elif __APPLE__
+  std::string cmd = "open \"" + local_path + "\" &";
+#else
+  std::string cmd = "xdg-open \"" + local_path + "\" >/dev/null 2>&1 &";
+#endif
+  std::system(cmd.c_str());
+
 }
 
 } // namespace
@@ -68,27 +121,82 @@ int main() {
     auto work_guard = boost::asio::make_work_guard(io);
     AsioClient client(io, client_state, state_mutex);
 
-    auto sync_history_to_ui = [&ui, &client_state, &state_mutex, messages_model]() {
-      std::vector<ChatMessage> ui_msgs;
-      {
-        std::lock_guard<std::mutex> lock(state_mutex);
-        for (const auto &[id, msg] : client_state.get_history()) {
-          std::string sender = client_state.get_user_badge(msg.user_id) +
-                               client_state.get_username(msg.user_id);
-          slint::Color name_col =
-              parse_hex_color(client_state.get_user_color(msg.user_id));
-          ui_msgs.push_back(ChatMessage{
-              slint::SharedString(sender), slint::SharedString(msg.message),
-              slint::SharedString(format_timestamp(msg.timestamp)), name_col});
-        }
-      }
-      slint::invoke_from_event_loop(
-          [&ui, messages_model, ui_msgs = std::move(ui_msgs)]() mutable {
-            messages_model->set_vector(std::move(ui_msgs));
-            ui->set_scroll_trigger(ui->get_scroll_trigger() + 1);
-          });
-    };
+    std::unordered_set<int> requested_attachments;
+    auto build_chat_message = [&client_state, &client,
+                              &requested_attachments](const Message &msg) {
+    std::string sender = client_state.get_user_badge(msg.user_id) +
+                          client_state.get_username(msg.user_id);
+    slint::Color name_col =
+        parse_hex_color(client_state.get_user_color(msg.user_id));
 
+    std::string att_type;
+    int att_id = 0;
+    std::string att_name;
+    std::string att_size;
+    std::string image_path;
+
+    if (!msg.attachments.empty()) {
+      const auto &att = msg.attachments.front();
+      att_id = att.attachment_id;
+      att_name = att.filename;
+      att_size = format_bytes(att.size_bytes);
+      if (att.is_image()) {
+        att_type = "image";
+      } else if (att.is_video()) {
+        att_type = "video";
+      } else {
+        att_type = "file";
+      }
+
+      std::string cached_path = "client_cache/" +
+                                std::to_string(att.attachment_id) + "_" +
+                                att.filename;
+      if (std::filesystem::exists(cached_path)) {
+        if (att.is_image()) {
+          image_path = cached_path;
+        }
+      } else if (att.is_image() &&
+                  requested_attachments.insert(att.attachment_id).second) {
+        client.request_attachment(att.attachment_id);
+      }
+    }
+
+    ChatMessage ui_msg{slint::SharedString(sender),
+                        slint::SharedString(msg.message),
+                        slint::SharedString(format_timestamp(msg.timestamp)),
+                        name_col,
+                        slint::SharedString(att_type),
+                        att_id,
+                        slint::SharedString(att_name),
+                        slint::SharedString(att_size),
+                        slint::Image()};
+    return PendingChatMessage{std::move(ui_msg), std::move(image_path)};
+  };
+
+  auto sync_history_to_ui = [&ui, &client_state, &state_mutex, messages_model,
+                              &build_chat_message]() {
+    std::vector<PendingChatMessage> pending;
+    {
+      std::lock_guard<std::mutex> lock(state_mutex);
+      for (const auto &[id, msg] : client_state.get_history()) {
+        pending.push_back(build_chat_message(msg));
+      }
+    }
+    slint::invoke_from_event_loop(
+        [&ui, messages_model, pending = std::move(pending)]() mutable {
+          std::vector<ChatMessage> ui_msgs;
+          ui_msgs.reserve(pending.size());
+          for (auto &item : pending) {
+            if (!item.image_path.empty()) {
+              item.ui_msg.attachment_image = slint::Image::load_from_path(
+                  slint::SharedString(item.image_path));
+            }
+            ui_msgs.push_back(std::move(item.ui_msg));
+          }
+          messages_model->set_vector(std::move(ui_msgs));
+          ui->set_scroll_trigger(ui->get_scroll_trigger() + 1);
+        });
+  };
 
     // --- Network -> UI Callbacks ---
     client.set_on_welcome([&ui, &client](int /*my_id*/) {
@@ -180,27 +288,34 @@ int main() {
 
     client.set_on_history([sync_history_to_ui]() { sync_history_to_ui(); });
 
-    client.set_on_message(
-        [&ui, &client_state, &state_mutex, messages_model](const Message &msg) {
-          std::string sender;
-          slint::Color name_col;
+    client.set_on_message([&ui, &state_mutex, messages_model,
+                           &build_chat_message](const Message &msg) {
+      PendingChatMessage item;
+      {
+        std::lock_guard<std::mutex> lock(state_mutex);
+        item = build_chat_message(msg);
+      }
+
+      
+      slint::invoke_from_event_loop(
+          [&ui, messages_model, item = std::move(item)]() mutable {
+            if (!item.image_path.empty()) {
+              item.ui_msg.attachment_image = slint::Image::load_from_path(
+                  slint::SharedString(item.image_path));
+            }
+            messages_model->push_back(std::move(item.ui_msg));
+            ui->set_scroll_trigger(ui->get_scroll_trigger() + 1);
+          });
+    });
+
+    client.set_on_attachment_ready(
+        [&requested_attachments, &state_mutex, &sync_history_to_ui](
+            int attachment_id, const std::string &, const std::string &) {
           {
             std::lock_guard<std::mutex> lock(state_mutex);
-            sender = client_state.get_user_badge(msg.user_id) +
-                     client_state.get_username(msg.user_id);
-            name_col =
-                parse_hex_color(client_state.get_user_color(msg.user_id));
+            requested_attachments.erase(attachment_id);
           }
-          std::string text = msg.message;
-          std::string ts = format_timestamp(msg.timestamp);
-
-          slint::invoke_from_event_loop(
-              [&ui, messages_model, sender, text, ts, name_col]() {
-                messages_model->push_back(ChatMessage{
-                    slint::SharedString(sender), slint::SharedString(text),
-                    slint::SharedString(ts), name_col});
-                ui->set_scroll_trigger(ui->get_scroll_trigger() + 1);
-              });
+          sync_history_to_ui();
         });
 
     std::thread net_thread([&io]() { io.run(); });
@@ -300,6 +415,33 @@ int main() {
         client.send_message(std::string(text));
       }
     });
+
+    ui->on_pick_attachment([&io, &client](slint::SharedString caption) {
+      std::string cap_str(caption);
+      std::thread([&io, &client, cap_str]() {
+        std::string path = open_native_file_dialog();
+        if (!path.empty()) {
+          boost::asio::post(io, [&client, path, cap_str]() {
+            client.send_attachment(path, cap_str);
+          });
+        }
+      }).detach();
+    });
+
+    ui->on_open_attachment(
+        [&io, &client](int attachment_id, slint::SharedString filename) {
+          if (attachment_id <= 0) return;
+          std::string cached_path = "client_cache/" +
+                                    std::to_string(attachment_id) + "_" +
+                                    std::string(filename);
+          if (std::filesystem::exists(cached_path)) {
+            open_in_system_player(cached_path);
+          } else {
+            boost::asio::post(io, [&client, attachment_id]() {
+              client.request_attachment(attachment_id);
+            });
+          }
+        });
 
     ui->run();
 

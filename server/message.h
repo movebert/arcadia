@@ -9,10 +9,22 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <boost/json/conversion.hpp>
 
 struct Attachment {
-  // for later.
+  int attachment_id = 0;
+  std::string filename;
+  std::string mime_type;
+  uint64_t size_bytes = 0;
+
+  bool is_image() const { return mime_type.rfind("image/", 0) == 0; }
+  bool is_video() const { return mime_type.rfind("video/", 0) == 0; }
 };
+
+void tag_invoke(boost::json::value_from_tag, boost::json::value &jv,
+                const Attachment &att);
+Attachment tag_invoke(boost::json::value_to_tag<Attachment>,
+                      const boost::json::value &jv);
 
 struct Message {
   Message()

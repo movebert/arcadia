@@ -27,7 +27,10 @@ enum class PacketType : uint8_t {
   DeleteRole = 14,
   AssignRole = 15,
   RoleCatalog = 16,
-  ServerInfo = 17
+  ServerInfo = 17,
+  UploadAttachment = 18,
+  RequestAttachment = 19,
+  AttachmentData = 20
 };
 
 class AsioClient {
@@ -39,6 +42,9 @@ public:
   using RoomListCallback = std::function<void()>;
   using VoidCallback = std::function<void()>;
   using ErrorCallback = std::function<void(const std::string &)>;
+  using AttachmentCallback =
+      std::function<void(int attachment_id, const std::string &local_path,
+                        const std::string &mime_type)>;
 
   AsioClient(boost::asio::io_context &io, ClientInstance &state,
              std::mutex &state_mutex);
@@ -77,8 +83,21 @@ public:
     on_server_info_cb_ = std::move(cb);
   }
 
+  void send_attachment(const std::string &file_path,
+                      const std::string &caption = "");
+  void request_attachment(int attachment_id);
+  void set_on_attachment_ready(AttachmentCallback cb) {
+    on_attachment_cb_ = std::move(cb);
+  }
+
+
 private:
   void send_packet(PacketType type, const std::string &payload);
+  //need this override for attachments.
+  void send_packet(PacketType type, const uint8_t *payload,
+                 size_t payload_size);
+  AttachmentCallback on_attachment_cb_;
+
   void read_header();
   void read_payload(uint32_t body_length);
   void do_write();
