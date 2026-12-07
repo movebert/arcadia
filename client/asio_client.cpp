@@ -3,6 +3,28 @@
 #include <boost/json.hpp>
 #include <cstring>
 #include <iostream>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+
+namespace {
+std::string detect_mime_type(const std::filesystem::path &p) {
+  std::string ext = p.extension().string();
+  for (char &c : ext) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  if (ext == ".png") return "image/png";
+  if (ext == ".jpg" || ext == ".jpeg" || ext == ".jfif") return "image/jpeg";
+  if (ext == ".gif") return "image/gif";
+  if (ext == ".webp") return "image/webp";
+  if (ext == ".svg") return "image/svg+xml";
+  if (ext == ".mp4") return "video/mp4";
+  if (ext == ".webm") return "video/webm";
+  if (ext == ".mov") return "video/quicktime";
+  if (ext == ".mkv") return "video/x-matroska";
+  return "application/octet-stream";
+}
+} // namespace for pictures.
 
 using boost::asio::ip::tcp;
 namespace json = boost::json;
@@ -107,15 +129,67 @@ void AsioClient::assign_role(int target_user_id, const std::string &role_name) {
   send_packet(PacketType::AssignRole, json::serialize(obj));
 }
 
+void AsioClient::send_attachment(const std::string &file_path,
+                                 const std::string &caption) {
+  if (assigned_user_id_ <= 0 || file_path.empty()) {
+    return;
+  }
+  std::filesystem::path p(file_path);
+  std::ifstream in(p, std::ios::binary | std::ios::ate);
+  if (!in) {
+    std::cerr << "[ERROR] Cannot open file: " << file_path << "\n";
+    return;
+  }
+  std::streamsize file_size = in.tellg();
+  in.seekg(0, std::ios::beg);
+  std::vector<uint8_t> file_bytes(static_cast<size_t>(file_size));
+  if (file_size > 0) {
+    in.read(reinterpret_cast<char *>(file_bytes.data()), file_size);
+  }
+
+  json::object meta;
+  meta["caption"] = caption;
+  meta["filename"] = p.filename().string();
+  meta["mime_type"] = detect_mime_type(p);
+  std::string meta_str = json::serialize(meta);
+
+  uint32_t net_meta_len =
+      host_to_net32(static_cast<uint32_t>(meta_str.size()));
+  std::vector<uint8_t> payload(4 + meta_str.size() + file_bytes.size());
+  std::memcpy(payload.data(), &net_meta_len, 4);
+  std::memcpy(payload.data() + 4, meta_str.data(), meta_str.size());
+  if (!file_bytes.empty()) {
+    std::memcpy(payload.data() + 4 + meta_str.size(), file_bytes.data(),
+                file_bytes.size());
+  }
+
+  send_packet(PacketType::UploadAttachment, payload.data(), payload.size());
+}
+
+void AsioClient::request_attachment(int attachment_id) {
+  if (assigned_user_id_ <= 0 || attachment_id <= 0) {
+    return;
+  }
+  send_packet(PacketType::RequestAttachment, std::to_string(attachment_id));
+}
+
+//don't worry, also overloaded here for compatibility reasons.
 void AsioClient::send_packet(PacketType type, const std::string &payload) {
-  uint32_t body_size = static_cast<uint32_t>(1 + payload.size());
+  send_packet(type, reinterpret_cast<const uint8_t *>(payload.data()),
+              payload.size());
+}
+
+void AsioClient::send_packet(PacketType type, const uint8_t *payload,
+                             size_t payload_size) {
+  uint32_t body_size = static_cast<uint32_t>(1 + payload_size);
   uint32_t net_size = host_to_net32(body_size);
 
   std::vector<uint8_t> packet(sizeof(net_size) + body_size);
   std::memcpy(packet.data(), &net_size, sizeof(net_size));
   packet[sizeof(net_size)] = static_cast<uint8_t>(type);
-  std::memcpy(packet.data() + sizeof(net_size) + 1, payload.data(),
-              payload.size());
+  if (payload_size > 0) {
+    std::memcpy(packet.data() + sizeof(net_size) + 1, payload, payload_size);
+  }
 
   boost::asio::post(io_, [this, packet = std::move(packet)]() mutable {
     bool write_in_progress = !write_queue_.empty();
@@ -148,7 +222,7 @@ void AsioClient::read_header() {
       [this](boost::system::error_code ec, std::size_t /*length*/) {
         if (!ec) {
           uint32_t body_length = net_to_host32(incoming_length_);
-          if (body_length < 2 || body_length > 1024 * 1024) {
+          if (body_length < 2 || body_length > 256 * 1024 * 1024) {
             std::cerr << "\r\033[2K[ERROR] Invalid packet size from server.\n";
             close();
             return;
@@ -301,10 +375,50 @@ void AsioClient::read_payload(uint32_t body_length) {
               if (on_message_cb_) {
                 on_message_cb_(msg);
               }
+            } else if (type == PacketType::AttachmentData) {
+              const uint8_t *raw_ptr = payload_buffer_.data() + 1;
+              size_t raw_len = payload_buffer_.size() - 1;
+              if (raw_len >= 4) {
+                uint32_t net_meta_len = 0;
+                std::memcpy(&net_meta_len, raw_ptr, 4);
+                uint32_t meta_len = net_to_host32(net_meta_len);
+                if (4 + meta_len <= raw_len) {
+                  std::string meta_str(
+                      reinterpret_cast<const char *>(raw_ptr + 4), meta_len);
+                  auto obj = json::parse(meta_str).as_object();
+                  int att_id =
+                      static_cast<int>(obj.at("attachment_id").as_int64());
+                  std::string filename =
+                      json::value_to<std::string>(obj.at("filename"));
+                  std::string mime_type =
+                      json::value_to<std::string>(obj.at("mime_type"));
+
+                  std::filesystem::create_directories("client_cache");
+                  std::string local_path = "client_cache/" +
+                                            std::to_string(att_id) + "_" +
+                                            filename;
+                  std::ofstream out(local_path, std::ios::binary);
+                  size_t file_size = raw_len - (4 + meta_len);
+                  if (file_size > 0) {
+                    out.write(reinterpret_cast<const char *>(raw_ptr + 4 +
+                                                              meta_len),
+                              static_cast<std::streamsize>(file_size));
+                  }
+                  out.close();
+
+                  if (on_attachment_cb_) {
+                    on_attachment_cb_(att_id, local_path, mime_type);
+                  }
+                }
+              }
             }
           } catch (const std::exception &e) {
             std::cerr << "\r\033[2K[ERROR] Packet parse error: " << e.what()
                       << "\n";
+          }
+          if (payload_buffer_.capacity() > 1024 * 1024) {
+            payload_buffer_.clear();
+            payload_buffer_.shrink_to_fit();
           }
           read_header();
         } else {

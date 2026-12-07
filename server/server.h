@@ -13,6 +13,8 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <filesystem>
+#include <fstream>
 
 // note for myself later, for debugging which includes arent used so i can
 // remove them later, edit .clangd and remove:
@@ -167,6 +169,61 @@ public:
       return &room_it->second.rbegin()->second;
     }
     return nullptr;
+  }
+
+  Message add_message_with_attachment(Message new_message,
+                                      const std::string &filename,
+                                      const std::string &mime_type,
+                                      const uint8_t *file_data,
+                                      size_t file_size) {
+    std::filesystem::create_directories("uploads");
+    new_message.message_id = db_.insert_message(new_message);
+    if (new_message.message_id > last_message_id) {
+      last_message_id = new_message.message_id;
+    }
+
+    std::string safe_name =
+        std::filesystem::path(filename).filename().string();
+    if (safe_name.empty()) {
+      safe_name = "file.bin";
+    }
+    std::string storage_path =
+        "uploads/" + std::to_string(new_message.message_id) + "_" + safe_name;
+
+    std::ofstream out(storage_path, std::ios::binary);
+    if (!out) {
+      throw std::runtime_error("Failed to write attachment to disk.");
+    }
+    out.write(reinterpret_cast<const char *>(file_data),
+              static_cast<std::streamsize>(file_size));
+    out.close();
+
+    int att_id = db_.insert_attachment(new_message.message_id, safe_name,
+                                      mime_type, storage_path, file_size);
+    Attachment att{att_id, safe_name, mime_type, file_size};
+    new_message.attachments.push_back(std::move(att));
+
+    room_history[new_message.room_id][new_message.message_id] = new_message;
+    return new_message;
+  }
+
+  bool get_attachment_file(int attachment_id, Attachment &out_att,
+                          std::vector<uint8_t> &out_bytes) {
+    std::string storage_path;
+    if (!db_.get_attachment_info(attachment_id, out_att, storage_path)) {
+      return false;
+    }
+    std::ifstream in(storage_path, std::ios::binary | std::ios::ate);
+    if (!in) {
+      return false;
+    }
+    std::streamsize size = in.tellg();
+    in.seekg(0, std::ios::beg);
+    out_bytes.resize(static_cast<size_t>(size));
+    if (size > 0) {
+      in.read(reinterpret_cast<char *>(out_bytes.data()), size);
+    }
+    return true;
   }
 
   std::unordered_map<int, std::vector<std::string>>

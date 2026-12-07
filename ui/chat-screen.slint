@@ -5,6 +5,11 @@ export struct ChatMessage {
     text: string,
     timestamp: string,
     name-color: color,
+    attachment-type: string,   // "", "image", "video", "file"
+    attachment-id: int,
+    attachment-name: string,
+    attachment-size: string,
+    attachment-image: image,
 }
 
 export struct ChannelInfo {
@@ -45,6 +50,8 @@ export component ChatScreen inherits Rectangle {
     in-out property <string> selected-role-color: "#ffffff";
 
     callback send-message(string);
+    callback pick-attachment(string);   // passes current text box as caption
+    callback open-attachment(int, string);  // attachment-id, attachment-name
     callback select-channel(int);
     callback create-channel(string);
     callback delete-channel(int);
@@ -216,13 +223,63 @@ export component ChatScreen inherits Rectangle {
                     alignment: start;
 
                     for msg in root.messages: VerticalLayout {
-                        spacing: 2px;
+                        spacing: 4px;
                         HorizontalLayout {
                             spacing: 8px;
                             Text { text: msg.sender; color: msg.name-color; font-weight: 700; font-size: 14px; }
                             Text { text: msg.timestamp; color: #949ba4; font-size: 11px; vertical-alignment: bottom; }
                         }
-                        Text { text: msg.text; color: #dbdee1; font-size: 14px; wrap: word-wrap; }
+                        if (msg.text != ""): Text {
+                            text: msg.text;
+                            color: #dbdee1;
+                            font-size: 14px;
+                            wrap: word-wrap;
+                        }
+                        if (msg.attachment-type == "image"): Image {
+                            source: msg.attachment-image;
+                            width: Math.min(360px, self.source.width * 1px);
+                            height: Math.min(260px, self.source.height * 1px);
+                            image-fit: contain;
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.open-attachment(msg.attachment-id, msg.attachment-name);
+                                }
+                            }
+                        }
+                        if (msg.attachment-type == "video" || msg.attachment-type == "file"): Rectangle {
+                            height: 44px;
+                            max-width: 340px;
+                            border-radius: 6px;
+                            background: att-touch.has-hover ? #35373c : #2b2d31;
+                            border-width: 1px;
+                            border-color: #3f4147;
+
+                            att-touch := TouchArea {
+                                clicked => { root.open-attachment(msg.attachment-id, msg.attachment-name); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Text {
+                                    text: (msg.attachment-type == "video" ? "▶ " : "📄 ") + msg.attachment-name;
+                                    color: #5865f2;
+                                    font-weight: 700;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: msg.attachment-size;
+                                    color: #949ba4;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -233,6 +290,13 @@ export component ChatScreen inherits Rectangle {
                 HorizontalBox {
                     padding: 12px;
                     spacing: 8px;
+                    Button {
+                        text: "+";
+                        clicked => {
+                            root.pick-attachment(message-input.text);
+                            message-input.text = "";
+                        }
+                    }
                     message-input := LineEdit {
                         placeholder-text: "Message #" + root.active-channel-name;
                         horizontal-stretch: 1;

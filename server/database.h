@@ -46,6 +46,12 @@ public:
 
   int insert_message(const Message &msg);
 
+  int insert_attachment(int message_id, const std::string &filename,
+                  const std::string &mime_type,
+                  const std::string &storage_path, uint64_t size_bytes);
+  bool get_attachment_info(int attachment_id, Attachment &out_att,
+                  std::string &out_storage_path);
+            
   void set_server_name(const std::string &server_name);
   std::string get_server_name();
 

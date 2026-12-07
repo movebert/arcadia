@@ -46,7 +46,7 @@ void ClientSession::read_header() {
       [this, self](boost::system::error_code ec, std::size_t) {
         if (!ec) {
           uint32_t body_length = net_to_host32(incoming_length_);
-          if (body_length < 2 || body_length > 1024 * 1024) {
+          if (body_length < 2 || body_length > 256 * 1024 * 1024) {
             std::cerr
                 << "[WARNING] Invalid packet size received. Dropping client.\n";
             server_.remove_session(self);
@@ -66,11 +66,17 @@ void ClientSession::read_payload(uint32_t body_length) {
 
   boost::asio::async_read(
       socket_, boost::asio::buffer(payload_buffer_.data(), body_length),
-      [this, self](boost::system::error_code ec, std::size_t) {
+      [this, self, body_length](boost::system::error_code ec, std::size_t) {
         if (!ec) {
           try {
             uint8_t raw_type = payload_buffer_.front();
             PacketType type = static_cast<PacketType>(raw_type);
+            if (body_length > 1024 * 1024 &&
+                type != PacketType::UploadAttachment) {
+              std::cerr << "[WARNING] Oversized non-attachment packet.\n";
+              server_.remove_session(self);
+              return;
+            }
             std::string data_str(
                 reinterpret_cast<const char *>(payload_buffer_.data() + 1),
                 payload_buffer_.size() - 1);
@@ -252,12 +258,99 @@ void ClientSession::read_payload(uint32_t body_length) {
                         << "\n";
 
               server_.broadcast(saved);
+            } else if (type == PacketType::UploadAttachment) {
+              if (authenticated_user_id_ <= 0 ||
+                  !server_.user_has_permission(authenticated_user_id_,
+                                               Permission::SendMessages)) {
+                deliver(AsioServer::build_packet(
+                    PacketType::CommandError,
+                    "Permission denied: You cannot upload attachments."));
+                read_header();
+                return;
+              }
+
+              const uint8_t *raw_ptr = payload_buffer_.data() + 1;
+              size_t raw_len = payload_buffer_.size() - 1;
+              if (raw_len < 4) {
+                read_header();
+                return;
+              }
+              uint32_t net_meta_len = 0;
+              std::memcpy(&net_meta_len, raw_ptr, 4);
+              uint32_t meta_len = net_to_host32(net_meta_len);
+              if (4 + meta_len > raw_len) {
+                read_header();
+                return;
+              }
+
+              std::string meta_str(
+                  reinterpret_cast<const char *>(raw_ptr + 4), meta_len);
+              auto obj = json::parse(meta_str).as_object();
+              std::string caption =
+                  obj.contains("caption")
+                      ? json::value_to<std::string>(obj.at("caption"))
+                      : "";
+              std::string filename =
+                  json::value_to<std::string>(obj.at("filename"));
+              std::string mime_type =
+                  json::value_to<std::string>(obj.at("mime_type"));
+
+              const uint8_t *file_ptr = raw_ptr + 4 + meta_len;
+              size_t file_size = raw_len - (4 + meta_len);
+
+              auto now = std::chrono::floor<std::chrono::milliseconds>(
+                  std::chrono::system_clock::now());
+              Message draft(0, authenticated_user_id_, current_room_id_.load(),
+                            caption, now);
+              Message saved = server_.record_incoming_attachment(
+                  draft, filename, mime_type, file_ptr, file_size);
+
+              std::cout << "[ATTACH #" << saved.attachments.front().attachment_id
+                        << "] User " << saved.user_id << " uploaded '"
+                        << filename << "' (" << file_size << " bytes)\n";
+
+              server_.broadcast(saved);
+            } else if (type == PacketType::RequestAttachment) {
+              if (authenticated_user_id_ <= 0) {
+                read_header();
+                return;
+              }
+              int att_id = std::stoi(data_str);
+              Attachment att;
+              std::vector<uint8_t> file_bytes;
+              if (server_.load_attachment_bytes(att_id, att, file_bytes)) {
+                json::object meta;
+                meta["attachment_id"] = att.attachment_id;
+                meta["filename"] = att.filename;
+                meta["mime_type"] = att.mime_type;
+                std::string meta_str = json::serialize(meta);
+
+                uint32_t net_meta_len =
+                    host_to_net32(static_cast<uint32_t>(meta_str.size()));
+                std::vector<uint8_t> combined(4 + meta_str.size() +
+                                              file_bytes.size());
+                std::memcpy(combined.data(), &net_meta_len, 4);
+                std::memcpy(combined.data() + 4, meta_str.data(),
+                            meta_str.size());
+                if (!file_bytes.empty()) {
+                  std::memcpy(combined.data() + 4 + meta_str.size(),
+                              file_bytes.data(), file_bytes.size());
+                }
+                deliver(AsioServer::build_packet(PacketType::AttachmentData,
+                                                 combined.data(),
+                                                 combined.size()));
+              }
             }
-          } catch (const std::exception &e) {
+          } 
+          
+          catch (const std::exception &e) {
             std::cerr << "[ERROR] Failed to process incoming packet: "
                       << e.what() << "\n";
           }
-
+          if (payload_buffer_.capacity() > 1024 * 1024) {
+            payload_buffer_.clear();
+            payload_buffer_.shrink_to_fit();
+          }
           read_header();
         } else {
           std::cout << "[INFO] Client disconnected during payload read.\n";
@@ -552,4 +645,35 @@ void AsioServer::set_server_name_admin(const std::string &new_name) {
   for (const auto &session : sessions_) {
     session->deliver(packet);
   }
+}
+
+Message AsioServer::record_incoming_attachment(const Message &incoming,
+                                               const std::string &filename,
+                                               const std::string &mime_type,
+                                               const uint8_t *file_data,
+                                               size_t file_size) {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.add_message_with_attachment(incoming, filename, mime_type,
+                                            file_data, file_size);
+}
+
+bool AsioServer::load_attachment_bytes(int attachment_id, Attachment &out_att,
+                                       std::vector<uint8_t> &out_bytes) {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return state_.get_attachment_file(attachment_id, out_att, out_bytes);
+}
+
+std::vector<uint8_t> AsioServer::build_packet(PacketType type,
+                                              const uint8_t *payload,
+                                              size_t payload_size) {
+  uint32_t body_size = static_cast<uint32_t>(1 + payload_size);
+  uint32_t net_size = host_to_net32(body_size);
+
+  std::vector<uint8_t> packet(sizeof(net_size) + body_size);
+  std::memcpy(packet.data(), &net_size, sizeof(net_size));
+  packet[sizeof(net_size)] = static_cast<uint8_t>(type);
+  if (payload_size > 0) {
+    std::memcpy(packet.data() + sizeof(net_size) + 1, payload, payload_size);
+  }
+  return packet;
 }

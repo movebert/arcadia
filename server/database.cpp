@@ -68,6 +68,14 @@ void Database::ensure_tables_exist() {
       "room_id INTEGER NOT NULL REFERENCES rooms(room_id) ON DELETE CASCADE, "
       "content TEXT NOT NULL, "
       "timestamp_ms INTEGER NOT NULL);");
+  exec_sql(
+    "CREATE TABLE IF NOT EXISTS attachments ("
+    "attachment_id INTEGER PRIMARY KEY AUTOINCREMENT, "
+    "message_id INTEGER NOT NULL REFERENCES messages(message_id) ON DELETE CASCADE, "
+    "filename TEXT NOT NULL, "
+    "mime_type TEXT NOT NULL, "
+    "storage_path TEXT NOT NULL, "
+    "size_bytes INTEGER NOT NULL);");
   exec_sql("CREATE TABLE IF NOT EXISTS server_settings ("
            "key TEXT PRIMARY KEY, "
            "value TEXT NOT NULL);");
@@ -189,6 +197,37 @@ void Database::load_messages(
         Message(m_id, u_id, r_id, std::move(content), ts);
     if (m_id > last_message_id) {
       last_message_id = m_id;
+    }
+  }
+  sqlite3_finalize(stmt);
+    const char *att_sql =
+      "SELECT a.attachment_id, a.message_id, m.room_id, a.filename, "
+      "a.mime_type, a.size_bytes "
+      "FROM attachments a "
+      "JOIN messages m ON a.message_id = m.message_id "
+      "ORDER BY a.attachment_id ASC;";
+  if (sqlite3_prepare_v2(db_, att_sql, -1, &stmt, nullptr) != SQLITE_OK) {
+    throw std::runtime_error(sqlite3_errmsg(db_));
+  }
+  while (sqlite3_step(stmt) == SQLITE_ROW) {
+    Attachment att;
+    att.attachment_id = sqlite3_column_int(stmt, 0);
+    int m_id = sqlite3_column_int(stmt, 1);
+    int r_id = sqlite3_column_int(stmt, 2);
+    const char *raw_fn =
+        reinterpret_cast<const char *>(sqlite3_column_text(stmt, 3));
+    const char *raw_mime =
+        reinterpret_cast<const char *>(sqlite3_column_text(stmt, 4));
+    att.filename = raw_fn ? raw_fn : "";
+    att.mime_type = raw_mime ? raw_mime : "application/octet-stream";
+    att.size_bytes = static_cast<uint64_t>(sqlite3_column_int64(stmt, 5));
+
+    auto r_it = room_history.find(r_id);
+    if (r_it != room_history.end()) {
+      auto m_it = r_it->second.find(m_id);
+      if (m_it != r_it->second.end()) {
+        m_it->second.attachments.push_back(std::move(att));
+      }
     }
   }
   sqlite3_finalize(stmt);
@@ -352,6 +391,60 @@ int Database::insert_message(const Message &msg) {
   }
   sqlite3_finalize(stmt);
   return msg_id;
+}
+
+int Database::insert_attachment(int message_id, const std::string &filename,
+                                const std::string &mime_type,
+                                const std::string &storage_path,
+                                uint64_t size_bytes) {
+  const char *sql =
+      "INSERT INTO attachments (message_id, filename, mime_type, "
+      "storage_path, size_bytes) VALUES (?, ?, ?, ?, ?) "
+      "RETURNING attachment_id;";
+  sqlite3_stmt *stmt = nullptr;
+  if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+    throw std::runtime_error(sqlite3_errmsg(db_));
+  }
+  sqlite3_bind_int(stmt, 1, message_id);
+  sqlite3_bind_text(stmt, 2, filename.c_str(), -1, SQLITE_TRANSIENT);
+  sqlite3_bind_text(stmt, 3, mime_type.c_str(), -1, SQLITE_TRANSIENT);
+  sqlite3_bind_text(stmt, 4, storage_path.c_str(), -1, SQLITE_TRANSIENT);
+  sqlite3_bind_int64(stmt, 5, static_cast<int64_t>(size_bytes));
+  int att_id = -1;
+  if (sqlite3_step(stmt) == SQLITE_ROW) {
+    att_id = sqlite3_column_int(stmt, 0);
+  }
+  sqlite3_finalize(stmt);
+  return att_id;
+}
+
+bool Database::get_attachment_info(int attachment_id, Attachment &out_att,
+                                   std::string &out_storage_path) {
+  const char *sql =
+      "SELECT attachment_id, filename, mime_type, storage_path, size_bytes "
+      "FROM attachments WHERE attachment_id = ?;";
+  sqlite3_stmt *stmt = nullptr;
+  if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+    throw std::runtime_error(sqlite3_errmsg(db_));
+  }
+  sqlite3_bind_int(stmt, 1, attachment_id);
+  bool found = false;
+  if (sqlite3_step(stmt) == SQLITE_ROW) {
+    out_att.attachment_id = sqlite3_column_int(stmt, 0);
+    const char *raw_fn =
+        reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1));
+    const char *raw_mime =
+        reinterpret_cast<const char *>(sqlite3_column_text(stmt, 2));
+    const char *raw_path =
+        reinterpret_cast<const char *>(sqlite3_column_text(stmt, 3));
+    out_att.filename = raw_fn ? raw_fn : "";
+    out_att.mime_type = raw_mime ? raw_mime : "application/octet-stream";
+    out_storage_path = raw_path ? raw_path : "";
+    out_att.size_bytes = static_cast<uint64_t>(sqlite3_column_int64(stmt, 4));
+    found = true;
+  }
+  sqlite3_finalize(stmt);
+  return found;
 }
 
 void Database::set_server_name(const std::string &server_name) {
