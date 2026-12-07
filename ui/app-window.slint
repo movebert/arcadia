@@ -33,6 +33,7 @@ export component AppWindow inherits Window {
     in-out property <int> active-channel-id: 1;
     in-out property <string> active-channel-name: "General";
     in-out property <string> command-error: "";
+    in-out property <int> scroll-trigger: 0;
 
     callback connect-to-server(string, int);
     callback login(string, string, bool);
@@ -43,6 +44,7 @@ export component AppWindow inherits Window {
     callback create-role(string, int, string);
     callback delete-role(string);
     callback assign-role(int, string);
+
 
     if (root.active-screen == Screen.connect-server): ConnectScreen {
         error-message: root.status-error;
@@ -59,9 +61,9 @@ export component AppWindow inherits Window {
         }
     }
 
-
     if (root.active-screen == Screen.chat): ChatScreen {
         server-name: root.server-name;
+        scroll-trigger: root.scroll-trigger;
         channels: root.channels;
         messages: root.messages;
         users: root.users;
